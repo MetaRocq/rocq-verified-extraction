@@ -55,9 +55,9 @@ MetaRocq Run Print mli rocq_true.
 
 (** Besides producing standalone `.mlf` files, the plugin is also capable of compiling and running the 
   extracted programs itself. To do so, it relies on an `opam` installation to be available in the running 
-  environment of the Rocq process, which should include the `malfunction` package. *)
-
-Set Verified Extraction Opam Path "/usr/local/bin/opam".
+  environment of the Rocq process, which should include the `malfunction` package.
+  By default, the `opam` binary found in the `PATH` is used; a different one can be selected with
+  [Set Verified Extraction Opam Path "/path/to/opam".] *)
 
 (** For quick testing of extracted code, one can build the code as a plugin, which can be dynamically loaded 
     with Rocq and run directly. The value of the program should be firstorder so that it can be read back as a 
