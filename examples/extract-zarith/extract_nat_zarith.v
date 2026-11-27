@@ -4,7 +4,6 @@ From MetaRocq.Utils Require Import bytestring.
 From Corelib Require Import PrimString.
 
 Set Verified Extraction Build Directory ".".
-Set Verified Extraction Opam Path "/usr/local/bin/opam".
 
 Definition string_of_pstring (s : string) : bytestring.string :=
   bytestring.String.concat bytestring.String.EmptyString (List.map char63_to_string (PrimStringAxioms.to_list s)).

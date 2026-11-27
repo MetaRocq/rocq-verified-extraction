@@ -1,2 +1,4 @@
 run
 extract_nat_zarith.mlf
+test_nat_zarith
+test_nat_zarith.mlf
