@@ -16,12 +16,14 @@ type inductive = { inductive_mind : (modpath * t); inductive_ind : nat }
 type inductive_mapping = inductive * (t * nat list)
 type inductives_mapping = inductive_mapping list
 type extracted_inductive = { cstrs : (modpath * t) list; elim : (modpath * t) }
+(* MetaRocq's [EProgram.extract_inductives]: keyed by the kername of the mutual block *)
+type extract_inductives = ((modpath * t) * extracted_inductive list) list
 type erasure_configuration = { enable_unsafe : unsafe_passes ; 
    enable_typed_erasure : bool ; 
    dearging_config : dearging_config ; 
    inlining : bool;
    inlined_constants : t_;
-   extracted_inductives: (inductive * extracted_inductive) list }
+   extracted_inductives: extract_inductives }
 type 'id prim_def = Global of 'id * 'id | Primitive of t * nat | Erased 
 type malfunction_pipeline_config = { erasure_config : erasure_configuration ; 
     reorder_cstrs : inductives_mapping; 
