@@ -7,9 +7,9 @@ type z = Z0  | Zpos of positive | Zneg of positive
 type tree = Leaf  | Node of z * tree * (modpath * t) * tree
 type t_ = { this : tree ; is_ok : Obj.t (* not supported *) ;  }
 type dearging_config = { overridden_masks : (modpath * t) -> (bool  list)  option ; do_trim_const_masks : bool ; do_trim_ctor_masks : bool ;  }
-type unsafe_passes = { cofix_to_lazy : bool;
-    reorder_constructors : bool;
-    unboxing : bool;
+(* Must match the field order of MetaRocq's [Erasure.unsafe_passes] record:
+   the value is passed to code produced by verified extraction. *)
+type unsafe_passes = { unboxing : bool;
     inductives_extraction : bool;
     betared : bool }
 type inductive = { inductive_mind : (modpath * t); inductive_ind : nat }

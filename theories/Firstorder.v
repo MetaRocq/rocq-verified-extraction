@@ -5,6 +5,7 @@ From MetaRocq.Common Require Import Transform config Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICFirstorder PCUICCasesHelper BDStrengthening PCUICCumulativity PCUICProgram.
 From MetaRocq.Erasure Require Import EWcbvEval EWcbvEvalNamed.
 From MetaRocq.ErasurePlugin Require Import Erasure ErasureCorrectness.
+From MetaRocq.Erasure Require Import EFirstorder.
 From MetaRocq.SafeChecker Require Import PCUICErrors PCUICWfEnv PCUICWfEnvImpl.
 
 From Malfunction Require Import Malfunction Interpreter SemanticsSpec utils_array
@@ -468,7 +469,7 @@ ind_universes0 ind_variance0) x Hparam Hfo'); eauto.
     | _ => false
     end.
 
-  Lemma isFunction_isfunction_named t v : ErasureCorrectness.isFunction t ->
+  Lemma isFunction_isfunction_named t v : MetaRocq.ErasurePlugin.ETransform.isFunction t ->
     represents_value v (EImplementBox.implement_box t) ->
     isFunction_named v.
   Proof.
@@ -1955,7 +1956,7 @@ Proof.
   unfold realize_ADT. enough
   ( exists n,
       Σ;;; [] |- val : tInd (isConstruct_ind val) [] ->
-      ErasureCorrectness.firstorder_evalue_block Σval (ErasureCorrectness.compile_value_box (PCUICExpandLets.trans_global_env Σ) val []) ->
+      EFirstorder.firstorder_evalue_block Σval (ErasureCorrectness.compile_value_box (PCUICExpandLets.trans_global_env Σ) val []) ->
       realize_ADT_gen P HP [] [] (RocqType_to_camlType mind Hparam Hfo_nil) n [] All_nil (inductive_ind (isConstruct_ind val))
       (CompileCorrect.compile_value Σval (compile_named_value Σ val))).
   { destruct H5 as [n ?]. intros. now exists n. }
@@ -2339,7 +2340,7 @@ Proof.
     eapply Forall2_sym in Hrec.
     assert (Forall
     (fun (y : term) =>
-      ErasureCorrectness.firstorder_evalue_block
+      EFirstorder.firstorder_evalue_block
         Σval
         (ErasureCorrectness.compile_value_box (PCUICExpandLets.trans_global_env Σ0) y []) ->
       realize_ADT_gen P HP [] [] (RocqType_to_camlType x Hparam Hfo_nil) (list_max ns) [] All_nil

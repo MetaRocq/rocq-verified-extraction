@@ -394,7 +394,7 @@ Lemma add_self_lookup `{Heap} Σ recs (na : Malfunction.Ident.t) locals locals' 
   nms = (map fst recs) ->
   bodies = (RFunc_build (map snd recs)) ->
   NoDup nms ->
-  forallb (fun b => EAst.isLambda b.2) mfix ->
+  forallb (fun b => EAst.isLambda b.2 || EAstUtils.isLazy b.2) mfix ->
   Malfunction.Ident.Map.find (na) (add_self nms bodies locals) =
     match lookup (add_multiple (List.rev (map fst mfix)) (fix_env mfix locals') locals') na with
     | Some v => compile_value Σ v
@@ -426,7 +426,7 @@ Proof.
       destruct x, y; cbn in *. destruct H; subst. reflexivity.
     - unfold RFunc_build. clear - Hall Hlam. induction Hall; cbn in *; f_equal; rtoProp; eauto.
       destruct x, y; cbn in *; rtoProp. destruct H. subst.
-      destruct t2; cbn in *; eauto. simp compile. now destruct_Mlambda_merge.
+      destruct t2; cbn in *; try congruence; eauto; simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity].
     - eauto.
   + pose proof (find_none _ _ E). cbn in *.
     rewrite <- Hlocals. clear E.
@@ -723,8 +723,8 @@ Proof.
               2:{ intros. rewrite lookup_map. now destruct lookup. }
               2:{ unfold RFunc_build. rewrite !map_map. eapply map_ext_in. intros [] ?; cbn.
                   eapply forallb_forall in Hbodies; eauto. cbn in *.
-                  destruct t; cbn in *; try congruence.
-                  simp compile. now destruct_Mlambda_merge. }
+                  destruct t; cbn in *; try congruence;
+                  simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity]. }
                   clear.
               ** induction mfix; cbn; econstructor; eauto. destruct a; cbn. tauto.
               ** cbn. clear - n. 
@@ -748,8 +748,8 @@ Proof.
               2:{ intros. rewrite lookup_map. now destruct lookup. }
               2:{ unfold RFunc_build. rewrite !map_map. eapply map_ext_in. intros [] ?; cbn.
                   eapply forallb_forall in Hbodies; eauto. cbn in *.
-                  destruct t; cbn in *; try congruence.
-                  simp compile. now destruct_Mlambda_merge. }
+                  destruct t; cbn in *; try congruence;
+                  simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity]. }
                   clear.
               ** induction mfix; cbn; econstructor; eauto. destruct a; cbn. tauto.
               ** cbn. clear - n. 
@@ -759,28 +759,6 @@ Proof.
     destruct ((MRList.nth_error_Some' mfix (idx))) as [_ Hnth].
     forward Hnth.
     assert (Datatypes.length mfix > 0) by lia.  1: lia.
-    assert ({ l | Forall2 (fun d '(x, y, b) => d.(EAst.dname) = BasicAst.nNamed x /\ d.(EAst.dbody) = EAst.tLambda y b) mfix l /\
-                  NoDup (map (fun x => fst (fst x)) l) }) as [l [Hl Hnodup]].
-    {
-     unfold is_true in Hbodies.
-     rewrite forallb_forall, <- Forall_forall in Hbodies.
-     clear - Hbodies n f6. eapply All_Forall.Forall2_All2 in f6. eapply All_Forall.Forall_All in Hbodies.
-     induction f6.
-     - exists []; repeat econstructor.
-     - inversion Hbodies; subst. destruct IHf6 as [l_ Hl]; eauto. now inversion n; subst.
-       destruct Hl. destruct x; cbn in *. destruct dbody; cbn in *; try congruence.
-       eexists ((_, _, _) :: l_); cbn. repeat econstructor; eauto. cbn.
-       intros (? & ? & ?) % in_map_iff. subst. inversion n; subst. eapply H5.
-       eapply All_Forall.Forall2_All2 in H.
-       eapply In_nth_error in H3 as [n_ Hn].
-       eapply All2_nth_error_Some_right in H; eauto.
-       destruct H as (? & ? & ?).
-       destruct x, p, y; cbn in *; subst.
-       eapply All_Forall.All2_nth_error_Some in f6; eauto.
-       destruct f6 as (? & ? & ?). cbn in *.
-       inversion e1; subst. destruct x0; cbn in *; subst. inversion H4; subst.
-       eapply nth_error_In; eauto.
-    }
     cbn -[compile_value]. 
     rewrite map_InP_spec.
     econstructor. econstructor. eapply eval_Mvar.
@@ -807,8 +785,8 @@ Proof.
       destruct x; cbn in *; subst. reflexivity.
     + clear - f6 Hbodies. induction f6; cbn; f_equal. 
       * destruct x; cbn in *. rtoProp. subst.
-        destruct dbody; cbn in *; eauto.
-        simp compile. now destruct_Mlambda_merge.
+        destruct dbody; cbn in *; try congruence; eauto;
+        simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity].
       * rewrite IHf6. 2: cbn in *; rtoProp; tauto.
         reflexivity.
   - (* global *)
@@ -857,6 +835,7 @@ Proof.
     cbn. now eapply unsupported_strings. now eapply unsupported_arrays.
   - now eapply unsupported_lazy.
   - now eapply unsupported_force.
+  - (* forcing a lazy fixpoint body (MetaRocq #1341) *) now eapply unsupported_force.
 Qed.
 Print Assumptions compile_correct.
 

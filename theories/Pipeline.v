@@ -493,12 +493,12 @@ Program Definition switchable_erasure_pipeline econf :=
 Next Obligation.
 Proof.
   unfold optional_unsafe_transforms; cbn.
-  destruct econf as [[[] ? ? ?] ? ? [] ?]=> //.
+  destruct econf as [[[] ? ?] ? ? [] ?]=> //.
 Qed.
 Next Obligation.
 Proof.
   unfold optional_unsafe_transforms; cbn.
-  destruct econf as [[[] ? ? ?] ? ? [] ?]=> //.
+  destruct econf as [[[] ? ?] ? ? [] ?]=> //.
 Qed.
 
 Program Definition malfunction_pipeline

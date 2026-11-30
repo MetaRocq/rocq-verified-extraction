@@ -10,6 +10,7 @@ From MetaRocq.Erasure Require EAstUtils ErasureFunction ErasureCorrectness EImpl
 From MetaRocq Require Import ETransform EConstructorsAsBlocks.
 From MetaRocq.Erasure Require Import EWcbvEvalNamed.
 From MetaRocq.ErasurePlugin Require Import Erasure ErasureCorrectness.
+From MetaRocq.Erasure Require Import EFirstorder.
 From Malfunction Require Import CompileCorrect SemanticsSpec FFI.
 From CeresBS Require Import CeresSerialize.
 Import PCUICProgram.
@@ -92,6 +93,11 @@ Module evalnamed.
       induction X; intros; inversion ev1; eauto. f_equal; eauto.
     - reflexivity.
     - eapply IHeval1 in Hev1. noconf Hev1. now eapply IHeval2.
+    - eapply IHeval1 in Hev1. noconf Hev1.
+    - eapply IHeval1 in Hev1. noconf Hev1.
+    - eapply IHeval1 in Hev1. noconf Hev1.
+      match goal with H : nth_error ?l ?i = Some _, H' : nth_error ?l ?i = Some _ |- _ => rewrite H in H'; invs H' end.
+      now eapply IHeval2.
   Qed.
 
 End evalnamed.
@@ -267,7 +273,7 @@ Section compile_value_mf.
     PCUICAst.PCUICEnvironment.lookup_global (PCUICExpandLets.trans_global_decls
     (PCUICAst.PCUICEnvironment.declarations
        Σ.1)) kn = Some decl'
-     /\ erase_decl_equal (fun decl' => ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body decl'))
+     /\ erase_decl_equal (fun decl' => ECoInductiveToInductive.trans_inductive_decl (ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body decl')))
                           decl decl'.
   Proof.
     intros ? decl. unfold Σ_t, verified_named_erasure_pipeline.
@@ -498,7 +504,7 @@ Section malfunction_pipeline_theorem.
     PCUICAst.PCUICEnvironment.lookup_global (PCUICExpandLets.trans_global_decls
     (PCUICAst.PCUICEnvironment.declarations
        Σ.1)) kn = Some decl'
-     /\ erase_decl_equal (fun decl' => ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body decl'))
+     /\ erase_decl_equal (fun decl' => ECoInductiveToInductive.trans_inductive_decl (ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body decl')))
                           decl decl'.
   Proof.
     intros; eapply verified_named_erasure_pipeline_lookup_env_in. 1-2: eauto.
