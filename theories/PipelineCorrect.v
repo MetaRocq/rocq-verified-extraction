@@ -424,7 +424,9 @@ Section malfunction_pipeline_theorem.
     2: { intros He. rewrite He in Hlookup; inversion Hlookup. }
     intros ? Heq. rewrite Heq in Hlookup. cbn in Hlookup.
     eapply extends_lookup in Heq. rewrite Heq. eauto.
-    2: { eapply (verified_erasure_pipeline_extends (guard := guard)); eauto. }
+    2: { exact (verified_erasure_pipeline_extends (guard := guard) Σ HΣ expΣ t expt Haxiom_free
+                  v i u args Normalisation typing fo Heval default_erasure_config
+                  (has_rel := eq_refl) (has_box := eq_refl)). }
     eapply right_flags_in_glob, is_good_for_extraction_sound, Hgood_t.
   Qed.
 

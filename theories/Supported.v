@@ -116,6 +116,7 @@ Proof.
   - destruct ev; cbn in *; congruence.
   - congruence.
   - congruence.
+  - congruence.
 Qed.
 
 Lemma All2_over_supported {Σ Γ} {Q : term -> value -> Type} {args args'} (a : All2_Set (eval Σ Γ) args args') :

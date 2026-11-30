@@ -27,6 +27,7 @@ From MetaRocq.Erasure Require EAstUtils ErasureFunction ErasureCorrectness EImpl
 From MetaRocq.Erasure Require EWellformed EGlobalEnv EProgram.
 From MetaRocq Require Import ETransform EConstructorsAsBlocks.
 From MetaRocq.ErasurePlugin Require Import Erasure ErasureCorrectness.
+From MetaRocq.Erasure Require Import EFirstorder.
 From Malfunction Require Import Compile Pipeline.
 From Malfunction Require Import ErasureCorrectnessGuard.
 
@@ -137,8 +138,8 @@ Lemma is_good_for_extraction_split fl p :
 Proof. reflexivity. Qed.
 
 Definition erased_mib (m : mutual_inductive_body) : EAst.mutual_inductive_body :=
-  ERemoveParams.strip_inductive_decl
-    (ErasureFunction.erase_mutual_inductive_body (PCUICExpandLets.trans_minductive_body m)).
+  ECoInductiveToInductive.trans_inductive_decl (ERemoveParams.strip_inductive_decl
+    (ErasureFunction.erase_mutual_inductive_body (PCUICExpandLets.trans_minductive_body m))).
 
 Lemma In_mapi_rec {A B} (f : nat -> A -> B) l n x :
   In x (mapi_rec f l n) -> exists k y, In y l /\ x = f k y.
@@ -199,7 +200,7 @@ Lemma erased_env_shape (Σ : global_env) (Σ_t : EAst.global_declarations) {efl 
   all_inductive Σ ->
   (forall kn d, EGlobalEnv.lookup_env Σ_t kn = Some d ->
     exists decl', lookup_global (PCUICExpandLets.trans_global_decls (declarations Σ)) kn = Some decl' /\
-      erase_decl_equal (fun d => ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body d)) d decl') ->
+      erase_decl_equal (fun d => ECoInductiveToInductive.trans_inductive_decl (ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body d))) d decl') ->
   forall kn d, In (kn, d) Σ_t ->
     exists m, In (kn, InductiveDecl m) (declarations Σ) /\ d = EAst.InductiveDecl (erased_mib m).
 Proof.
@@ -236,7 +237,7 @@ Lemma erased_env_core (Σ : global_env) (Σ_t : EAst.global_declarations) {efl :
   pcuic_good_for_extraction Σ ->
   (forall kn d, EGlobalEnv.lookup_env Σ_t kn = Some d ->
     exists decl', lookup_global (PCUICExpandLets.trans_global_decls (declarations Σ)) kn = Some decl' /\
-      erase_decl_equal (fun d => ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body d)) d decl') ->
+      erase_decl_equal (fun d => ECoInductiveToInductive.trans_inductive_decl (ERemoveParams.strip_inductive_decl (ErasureFunction.erase_mutual_inductive_body d))) d decl') ->
   is_good_env extraction_env_flags_mlf Σ_t = true.
 Proof.
   intros Hfl Hwf Hind Hgood Hlook.
