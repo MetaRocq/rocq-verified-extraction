@@ -36,6 +36,8 @@ extraction/eConstructorsAsBlocks.ml
 extraction/eConstructorsAsBlocks.mli
 extraction/eEnvMap.ml
 extraction/eEnvMap.mli
+extraction/eEtaExpand.ml
+extraction/eEtaExpand.mli
 extraction/eEtaExpanded.ml
 extraction/eEtaExpanded.mli
 extraction/eGlobalEnv.ml

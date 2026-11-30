@@ -603,7 +603,7 @@ Program Definition verified_named_erasure_pipeline `{Heap}:
  Transform.t global_env_ext_map _ _ _ _ EWcbvEvalNamed.value
              PCUICTransform.eval_pcuic_program
              (fun p v => ∥ EWcbvEvalNamed.eval p.1 [] p.2 v ∥) :=
-  verified_erasure_pipeline default_erasure_config ▷
+  verified_lbox_eta_erasure_pipeline default_erasure_config ▷
   post_verified_named_erasure_pipeline.
 
 Program Definition verified_malfunction_pipeline `{Heap} :
@@ -651,17 +651,18 @@ Section compile_malfunction_pipeline.
   Variable T : term.
 
   Variable HΣ : wf_ext Σ.
-  Variable expΣ : expanded_global_env Σ.1.
-  Variable expt : expanded Σ.1 [] t.
   Variable typing : ∥Σ ;;; [] |- t : T∥.
 
   Variable Normalisation : forall Σ0 : global_env_ext, wf_ext Σ0 -> NormalizationIn Σ0.
 
-  Definition compile_malfunction_pipeline := transform verified_malfunction_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config).
+  (** The verified pipeline runs the untyped route, which eta-expands on λ□:
+      its precondition needs neither [expanded_global_env Σ] nor
+      [expanded Σ [] t]. *)
+  Definition compile_malfunction_pipeline := transform verified_malfunction_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config).
 
 End compile_malfunction_pipeline.
 
-Arguments compile_malfunction_pipeline {_ _ _ _ _ _ _} _ _ _ {_}.
+Arguments compile_malfunction_pipeline {_ _ _ _ _ _ _} _ {_}.
 
 Local Existing Instance CanonicalHeap.
 Local Existing Instance CanonicalPointer.
@@ -669,33 +670,26 @@ Local Existing Instance CanonicalPointer.
 (* This also optionally runs typed erasure and/or the cofix to fix translation.
    Executable path (plugin / [Eval lazy]): it uses [fake_guard_impl]
    explicitly; the fake guard is justified by the kernel having checked the
-   input. The verified theorems are about the guard-generic pipeline above. *)
-Program Definition switchable_erasure_pipeline econf :=
-  if econf.(enable_typed_erasure) then verified_typed_erasure_pipeline (guard := fake_guard_impl) econf ▷ (optional_unsafe_transforms econf)
-  else verified_erasure_pipeline_mapping (guard := fake_guard_impl) econf ▷ (optional_unsafe_transforms econf).
-Next Obligation.
-Proof.
-  unfold optional_unsafe_transforms; cbn.
-  destruct econf as [[[] ? ?] ? ? [] ?]=> //.
-Qed.
-Next Obligation.
-Proof.
-  unfold optional_unsafe_transforms; cbn.
-  destruct econf as [[[] ? ?] ? ? [] ?]=> //.
-Qed.
+   input. The verified theorems are about the guard-generic pipeline above.
+
+   The typed route eta-expands the Template program
+   ([pre_erasure_pipeline_mapping]). The untyped route does not: it runs
+   [untyped_pre_erasure_pipeline_mapping] and then eta-expands on λ□
+   ([verified_lbox_eta_erasure_pipeline_mapping]). Both are MetaRocq's
+   [run_erase_program], whose precondition [run_erase_program_pre] depends on
+   the route. *)
 
 (** The pipeline that is run (by the plugin, or live with [Eval lazy]) is
     split where [good_for_extraction] is needed: [malfunction_front] erases,
     then [is_good_for_extraction] decides whether the verified
     [malfunction_back] runs, or the same functions without guarantee. *)
 
-Program Definition malfunction_front (config : malfunction_pipeline_config) :=
-  pre_erasure_pipeline_mapping ▷
-  switchable_erasure_pipeline config.
-Next Obligation.
-  unfold switchable_erasure_pipeline.
-  destruct enable_typed_erasure => //.
-Qed.
+Definition malfunction_front_pre (config : malfunction_pipeline_config) p :=
+  run_erase_program_pre config p.
+
+Definition malfunction_front (config : malfunction_pipeline_config) p
+  (pr : malfunction_front_pre config p) : program EAst.global_declarations EAst.term :=
+  run_erase_program (guard := fake_guard_impl) config p pr.
 
 Program Definition malfunction_back :
   Transform.t _ _ _ _ _ _ (eval_eprogram block_wcbv_flags) (fun _ _ => True) :=
@@ -725,8 +719,8 @@ Definition malfunction_back_run (p : program EAst.global_declarations EAst.term)
   end eq_refl.
 
 Definition malfunction_pipeline_run (config : malfunction_pipeline_config) p
-  (pr : pre (malfunction_front config) p) : Malfunction.program :=
-  malfunction_back_run (run (malfunction_front config) p pr).
+  (pr : malfunction_front_pre config p) : Malfunction.program :=
+  malfunction_back_run (malfunction_front config p pr).
 
 Fixpoint extract_names (t : Ast.term) : list ident :=
   match t with
@@ -742,7 +736,7 @@ Fixpoint extract_names (t : Ast.term) : list ident :=
    that the Rocq kernel has already type-checked. Since [pr] is a proof, it is
    erased by extraction. *)
 Definition compile_malfunction_gen config (pt : program_type) (p : Ast.Env.program)
-  (pr : pre (malfunction_front config) (config.(reorder_cstrs), p)) : list string * string := (* Exported names, code *)
+  (pr : malfunction_front_pre config (config.(reorder_cstrs), p)) : list string * string := (* Exported names, code *)
   let nms := extract_names p.2 in
   let p' := malfunction_pipeline_run config (config.(reorder_cstrs), p) pr in
   let serialize p_c := @to_string _ (Serialize_module config.(prims) pt (rev nms)) p_c in
@@ -753,5 +747,5 @@ Definition default_malfunction_config : malfunction_pipeline_config :=
   {| erasure_config := safe_erasure_config; reorder_cstrs := []; prims := [] |}.
 
 Definition compile_malfunction (p : Ast.Env.program)
-  (pr : pre (malfunction_front default_malfunction_config) (default_malfunction_config.(reorder_cstrs), p)) :=
+  (pr : malfunction_front_pre default_malfunction_config (default_malfunction_config.(reorder_cstrs), p)) :=
   (compile_malfunction_gen default_malfunction_config Standalone p pr).2.

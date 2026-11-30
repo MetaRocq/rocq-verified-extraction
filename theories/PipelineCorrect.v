@@ -213,14 +213,12 @@ Section compile_value_mf.
   Variable Σ : global_env_ext_map.
   Variable no_axioms : PCUICClassification.axiom_free Σ.
   Variable HΣ : wf_ext Σ.
-  Variable expΣ : expanded_global_env Σ.1.
 
   Variable t : term.
-  Variable expt : expanded Σ.1 [] t.
 
   (** The erased program passes the extraction check. *)
   Variable Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
 
   Variable v : term.
 
@@ -297,7 +295,7 @@ Section compile_value_mf.
   Lemma verified_named_erasure_pipeline_lookup_env_in kn
   (efl := ERemoveParams.switch_no_params all_env_flags)  {has_rel : has_tRel} {has_box : has_tBox}
   T (typing : ∥Σ ;;; [] |- t : T∥) :
-  let Σ_t := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config)).1 in
+  let Σ_t := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config)).1 in
   forall decl,
     EGlobalEnv.lookup_env Σ_t kn = Some decl ->
     exists decl',
@@ -314,7 +312,7 @@ Section compile_value_mf.
     intro Hlookup. set (EGlobalEnv.lookup_env _ _) in Hlookup. case_eq o.
     2:{ intro Heq; rewrite Heq in Hlookup; inversion Hlookup. }
     intros decl' Heq.
-    unshelve epose proof (verified_erasure_pipeline_lookup_env_in _ _ _ _ _ _ _ _ _ _ _ Heq) as [? [? ?]]; eauto.
+    unshelve epose proof (verified_erasure_pipeline_lookup_env_in _ _ _ _ _ _ _ _ _ Heq) as [? [? ?]]; eauto.
     eexists; split; eauto. rewrite Heq in Hlookup.
     inversion Hlookup; subst; clear Hlookup.
     destruct decl', x; cbn in *; eauto.
@@ -326,11 +324,11 @@ Section compile_value_mf.
   Variable T : term.
   Variable typing : ∥Σ ;;; [] |- t : T∥.
 
-  Let Σ_t := (compile_malfunction_pipeline expΣ expt typing).1.
+  Let Σ_t := (compile_malfunction_pipeline typing).1.
   Variable Heval : ∥PCUICWcbvEval.eval Σ t v∥.
 
-  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ expΣ expt typing _ _ _ Heval)).1.
-  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config)).1.
+  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ typing _ _ _ Heval)).1.
+  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config)).1.
 
   Let compile_value_mf Σ v := compile_value_mf' Σ Σ_v v.
 
@@ -368,10 +366,8 @@ Section malfunction_pipeline_theorem.
   Variable Σ : global_env_ext_map.
   Variable no_axioms : PCUICClassification.axiom_free Σ.
   Variable HΣ : wf_ext Σ.
-  Variable expΣ : expanded_global_env Σ.1.
 
   Variable t : term.
-  Variable expt : expanded Σ.1 [] t.
 
   Variable v : term.
 
@@ -386,17 +382,17 @@ Section malfunction_pipeline_theorem.
   Variable Normalisation : forall Σ0 : global_env_ext, wf_ext Σ0 -> NormalizationIn Σ0.
 
   Variable typing : ∥Σ ;;; [] |- t : mkApps (tInd i u) args∥.
-  Let Σ_t := (compile_malfunction_pipeline expΣ expt typing).1.
+  Let Σ_t := (compile_malfunction_pipeline typing).1.
   Variable Heval : ∥PCUICWcbvEval.eval Σ t v∥.
 
   (** The erased program and the erased value pass the extraction check. *)
   Variable Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
   Variable Hgood_v : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
 
-  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ expΣ expt typing _ _ _ Heval)).1.
-  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config)).1.
+  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ typing _ _ _ Heval)).1.
+  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config)).1.
 
   Variable (Henvflags:EWellformed.EEnvFlags).
 
@@ -424,7 +420,7 @@ Section malfunction_pipeline_theorem.
     2: { intros He. rewrite He in Hlookup; inversion Hlookup. }
     intros ? Heq. rewrite Heq in Hlookup. cbn in Hlookup.
     eapply extends_lookup in Heq. rewrite Heq. eauto.
-    2: { exact (verified_erasure_pipeline_extends (guard := guard) Σ HΣ expΣ t expt Haxiom_free
+    2: { exact (verified_erasure_pipeline_extends (guard := guard) Σ HΣ t Haxiom_free
                   v i u args Normalisation typing fo Heval default_erasure_config
                   (has_rel := eq_refl) (has_box := eq_refl)). }
     eapply right_flags_in_glob, is_good_for_extraction_sound, Hgood_t.
@@ -435,7 +431,7 @@ Section malfunction_pipeline_theorem.
     : firstorder_evalue_block Σ_v p -> compile_value Σ_t' (eval_fo p) = compile_value Σ_v (eval_fo p).
   Proof.
     intros H. eapply firstorder_evalue_block_elim with (P := fun p => compile_value Σ_t' (eval_fo p) = compile_value Σ_v (eval_fo p)); [|eauto] ; intros.
-    cbn. set (precond2 _ _ _ _ _ _ _ _ _ _) in Σ_v. unfold EGlobalEnv.lookup_constructor_pars_args in H0. cbn in H0.
+    cbn. set (precond2 _ _ _ _ _ _ _ _ _) in Σ_v. unfold EGlobalEnv.lookup_constructor_pars_args in H0. cbn in H0.
     unfold lookup_constructor_args, EGlobalEnv.lookup_constructor,
       EGlobalEnv.lookup_inductive, EGlobalEnv.lookup_minductive in *. cbn.
     case_eq (EGlobalEnv.lookup_env Σ_v (inductive_mind i0)).
@@ -460,10 +456,10 @@ Section malfunction_pipeline_theorem.
 
   Lemma verified_malfunction_pipeline_theorem_gen (efl := extraction_env_flags_mlf) Σ' :
     malfunction_env_prop Σ_t' Σ' ->
-    forall (h:heap), eval Σ' empty_locals h (compile_malfunction_pipeline expΣ expt typing).2 h (compile_value_mf Σ v).
+    forall (h:heap), eval Σ' empty_locals h (compile_malfunction_pipeline typing).2 h (compile_value_mf Σ v).
   Proof.
     intros HΣ'; cbn.
-    unshelve epose proof (verified_erasure_pipeline_theorem (guard := guard) _ _ _ _ _ _ _ _ _ _ _ _ _ Heval default_erasure_config); eauto.
+    unshelve epose proof (verified_erasure_pipeline_theorem (guard := guard) _ _ _ _ _ _ _ _ _ _ _ Heval default_erasure_config); eauto.
     unfold compile_value_mf; rewrite compile_value_mf_eq; eauto.
     { eapply fo_v; eauto. }
     unfold compile_named_value. rewrite <- verified_malfunction_pipeline_compat.
@@ -472,7 +468,7 @@ Section malfunction_pipeline_theorem.
          unfold transform at 1; cbn -[transform].
          unfold transform at 1; cbn -[transform].
          simpl_back_transforms. repeat good_branch.
-         unshelve epose proof (verified_erasure_pipeline_firstorder_evalue_block _ _ _ _ _ _ _ _ _ _ _ typing _ _ default_erasure_config); eauto.
+         unshelve epose proof (verified_erasure_pipeline_firstorder_evalue_block _ _ _ _ _ _ _ _ _ typing _ _ default_erasure_config); eauto.
          eapply annotate_firstorder_evalue_block.
          eapply implement_box_firstorder_evalue_block.
          simpl_back_transforms. repeat good_branch. eassumption.
@@ -534,7 +530,7 @@ Section malfunction_pipeline_theorem.
   Proof.
     unfold Σ_v, verified_named_erasure_pipeline, post_verified_named_erasure_pipeline.
     repeat (destruct_compose; simpl; intro).
-    unshelve epose proof ErasureCorrectnessGuard.verified_erasure_pipeline_firstorder_evalue_block _ _ _ _ _ _ _ _ _ _ _ typing _ _ default_erasure_config; eauto using Heval.
+    unshelve epose proof ErasureCorrectnessGuard.verified_erasure_pipeline_firstorder_evalue_block _ _ _ _ _ _ _ _ _ typing _ _ default_erasure_config; eauto using Heval.
     set (v' := compile_value_box _ _ _) in *. clearbody v'.
     clear -H2 Hgood_v. eapply firstorder_evalue_block_elim; eauto. clear -Hgood_v. intros; econstructor; eauto.
     clear -H0 Hgood_v. cbn in *.
@@ -577,10 +573,8 @@ Section malfunction_pipeline_theorem_red.
   Variable Σ : global_env_ext_map.
   Variable no_axioms : PCUICClassification.axiom_free Σ.
   Variable HΣ : wf_ext Σ.
-  Variable expΣ : expanded_global_env Σ.1.
 
   Variable t : term.
-  Variable expt : expanded Σ.1 [] t.
 
   Variable v : term.
 
@@ -596,7 +590,7 @@ Section malfunction_pipeline_theorem_red.
 
   Variable Normalisation : forall Σ0 : global_env_ext, wf_ext Σ0 -> NormalizationIn Σ0.
 
-  Let Σ_t := (compile_malfunction_pipeline expΣ expt typing).1.
+  Let Σ_t := (compile_malfunction_pipeline typing).1.
 
   Variable v_red : ∥Σ;;; [] |- t ⇝* v∥.
   Variable v_irred : forall t', (Σ;;; [] |- v ⇝ t') -> False.
@@ -616,8 +610,8 @@ Section malfunction_pipeline_theorem_red.
     intros [t' ht]. eauto.
   Qed.
 
-  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ expΣ expt typing _ default_erasure_config _ red_eval)).1.
-  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config)).1.
+  Let Σ_v := (transform verified_named_erasure_pipeline (Σ, v) (precond2 _ _ _ _ typing _ default_erasure_config _ red_eval)).1.
+  Let Σ_t' := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config)).1.
 
   Let compile_value_mf Σ v := compile_value_mf' Σ Σ_v v.
 
@@ -627,15 +621,15 @@ Section malfunction_pipeline_theorem_red.
 
   (** The erased program and the erased value pass the extraction check. *)
   Variable Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
   Variable Hgood_v : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
 
   Import SemanticsSpec.
 
   Lemma verified_malfunction_pipeline_theorem (efl := extraction_env_flags_mlf) Σ' :
     malfunction_env_prop Σ_t' Σ' ->
-    forall h, eval Σ' empty_locals h (compile_malfunction_pipeline expΣ expt typing).2 h (compile_value_mf Σ v).
+    forall h, eval Σ' empty_locals h (compile_malfunction_pipeline typing).2 h (compile_value_mf Σ v).
   Proof.
     eapply verified_malfunction_pipeline_theorem_gen; first [exact Hgood_t | exact Hgood_v | eauto].
   Qed.
@@ -652,17 +646,16 @@ Section malfunction_pipeline_wellformed.
   Variable Σ : global_env_ext_map.
   Variable no_axioms : PCUICClassification.axiom_free Σ.
   Variable HΣ : wf_ext Σ.
-  Variable expΣ : expanded_global_env Σ.1.
 
   Opaque implement_box.
 
   Lemma verified_named_erasure_pipeline_eta_app t u pre
     (Hgood_app : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, tApp t u) pr) = true)
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, tApp t u) pr) = true)
     (Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true)
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true)
     (Hgood_u : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) :
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) :
     ∥ Extract.nisErasable Σ [] (tApp t u) ∥ ->
    PCUICEtaExpand.expanded Σ.1 [] t ->
     exists pre' pre'',
@@ -705,11 +698,11 @@ Section malfunction_pipeline_wellformed.
 
   Lemma compile_malfunction_pipeline_app : forall t u Hpre,
   (forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, tApp t u) pr) = true) ->
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, tApp t u) pr) = true) ->
   (forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true) ->
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true) ->
   (forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) ->
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) ->
   ∥Extract.nisErasable Σ [] (tApp t u) ∥ ->
   expanded Σ.1 [] t ->
   exists pre' pre'',
@@ -734,18 +727,17 @@ Section malfunction_pipeline_wellformed.
   Qed.
 
   Variable t A : term.
-  Variable expt : expanded Σ.1 [] t.
 
   Variable typing : ∥Σ ;;; [] |- t : A∥.
 
   (** The erased program passes the extraction check. *)
   Variable Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true.
 
-  Let Σ_t := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ expΣ expt typing _ default_erasure_config)).1.
+  Let Σ_t := (transform verified_named_erasure_pipeline (Σ, t) (precond _ _ _ _ typing _ default_erasure_config)).1.
 
   Lemma verified_malfunction_pipeline_wellformed (efl := named_extraction_env_flags_mlf) :
-    CompileCorrect.wellformed (map fst (compile_env Σ_t)) [] (compile_malfunction_pipeline expΣ expt typing).2.
+    CompileCorrect.wellformed (map fst (compile_env Σ_t)) [] (compile_malfunction_pipeline typing).2.
   Proof.
     unfold Σ_t, compile_malfunction_pipeline, verified_malfunction_pipeline.
     destruct_compose; intro; cbn.
@@ -755,12 +747,12 @@ Section malfunction_pipeline_wellformed.
     eapply few_enough_blocks; eauto.
   Qed.
 
-  Lemma verified_named_erasure_pipeline_inductive_irrel t' expt'
+  Lemma verified_named_erasure_pipeline_inductive_irrel t'
   (efl := ERemoveParams.switch_no_params all_env_flags) {has_rel : has_tRel} {has_box : has_tBox}
   T' (typing' : ∥Σ ;;; [] |- t' : T'∥)
   (Hgood_t' : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (transform (verified_erasure_pipeline default_erasure_config) (Σ, t') pr) = true) :
-  let Σ_u := (transform verified_named_erasure_pipeline (Σ, t') (precond _ _ _ _ expΣ expt' typing' _ default_erasure_config)).1 in
+    (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t') pr) = true) :
+  let Σ_u := (transform verified_named_erasure_pipeline (Σ, t') (precond _ _ _ _ typing' _ default_erasure_config)).1 in
   forall kn m m',
     EGlobalEnv.lookup_env Σ_t kn = Some (EAst.InductiveDecl m) ->
     EGlobalEnv.lookup_env Σ_u kn = Some (EAst.InductiveDecl m')  -> m = m'.
@@ -776,8 +768,8 @@ Section malfunction_pipeline_wellformed.
 
   Opaque EGlobalEnv.lookup_env.
 
-  Lemma compile_value_mf_fo' `{Pointer} (efl := named_extraction_env_flags) X u expu T' (typing' : ∥Σ ;;; [] |- u : T'∥) :
-     let Σ_u := (Transform.transform verified_named_erasure_pipeline (Σ, u) (precond _ _ _ _ expΣ expu typing' _ default_erasure_config)).1 in
+  Lemma compile_value_mf_fo' `{Pointer} (efl := named_extraction_env_flags) X u T' (typing' : ∥Σ ;;; [] |- u : T'∥) :
+     let Σ_u := (Transform.transform verified_named_erasure_pipeline (Σ, u) (precond _ _ _ _ typing' _ default_erasure_config)).1 in
      firstorder_evalue_block Σ_t X ->
      firstorder_evalue_block Σ_u X ->
      (forall kn m m',
@@ -805,10 +797,10 @@ Section malfunction_pipeline_wellformed.
 
   Transparent EGlobalEnv.lookup_env.
 
-  Lemma compile_value_mf_fo `{Pointer} (efl := named_extraction_env_flags) X u expu T' (typing' : ∥Σ ;;; [] |- u : T'∥)
+  Lemma compile_value_mf_fo `{Pointer} (efl := named_extraction_env_flags) X u T' (typing' : ∥Σ ;;; [] |- u : T'∥)
     (Hgood_u : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) :
-  let Σ_u := (Transform.transform verified_named_erasure_pipeline (Σ, u) (precond _ _ _ _ expΣ expu typing' _  default_erasure_config)).1 in
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true) :
+  let Σ_u := (Transform.transform verified_named_erasure_pipeline (Σ, u) (precond _ _ _ _ typing' _  default_erasure_config)).1 in
   firstorder_evalue_block Σ_t X ->
   firstorder_evalue_block Σ_u X ->
   compile_value_mf_aux Σ_u X =

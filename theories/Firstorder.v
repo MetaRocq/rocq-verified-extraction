@@ -497,8 +497,8 @@ Section firstorder_compile_pipeline.
   #[local] Instance nf_ : PCUICSN.normalizing_flags := PCUICSN.extraction_normalizing.
 
 
-  Definition compile_pipeline `{Heap} (Σ:global_env_ext_map) t HΣ expΣ expt (typing : {T:term & ∥ Σ;;; [] |- t : T ∥})  :=
-      (@compile_malfunction_pipeline guard _ _ Σ t (projT1 typing) HΣ expΣ expt (projT2 typing) Normalisation).2.
+  Definition compile_pipeline `{Heap} (Σ:global_env_ext_map) t HΣ (typing : {T:term & ∥ Σ;;; [] |- t : T ∥})  :=
+      (@compile_malfunction_pipeline guard _ _ Σ t (projT1 typing) HΣ (projT2 typing) Normalisation).2.
 
   Fixpoint wellformed_pure Σ Γ x :
     CompileCorrect.wellformed Σ Γ x -> isPure x
@@ -526,8 +526,8 @@ Section firstorder_compile_pipeline.
       destruct a; cbn in *. rtoProp. split; eauto.
   Qed.
 
-  Lemma compile_pure `{Heap} `{WcbvFlags} (Σ:global_env_ext_map) t HΣ expΣ expt typing :
-    is_true (isPure (compile_pipeline Σ t HΣ expΣ expt typing)).
+  Lemma compile_pure `{Heap} `{WcbvFlags} (Σ:global_env_ext_map) t HΣ typing :
+    is_true (isPure (compile_pipeline Σ t HΣ typing)).
   Proof.
     eapply wellformed_pure, verified_malfunction_pipeline_wellformed.
   Qed.
@@ -571,19 +571,19 @@ Section firstorder_compile_pipeline.
 
   Lemma compile_function {P : Pointer} {HP : CompatiblePtr P P}  {HHeap : @Heap P} `{@CompatibleHeap P P _ _ _} `{WcbvFlags}
     (cf:=config.extraction_checker_flags)
-    (Σ:global_env_ext_map) h h' f v na A B HΣ expΣ
+    (Σ:global_env_ext_map) h h' f v na A B HΣ
     (Hax: Extract.axiom_free Σ)
     (Hheap_refl : forall h, R_heap h h)
-    (wf : ∥ Σ ;;; [] |- f : tProd na A B ∥) expf
+    (wf : ∥ Σ ;;; [] |- f : tProd na A B ∥)
     (Hgood_f : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, f) pr) = true) :
+      (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, f) pr) = true) :
     ∥Extract.nisErasable Σ [] f∥ ->
     forall p,
     let Σ_erase := (Transform.transform verified_named_erasure_pipeline (Σ, f) p).1 in
     forall Σ' (HΣ' : CompileCorrect.malfunction_env_prop Σ_erase Σ')
       (Hcons : forall (nm : Ident.t) (val val' : value),
       In (nm, val) Σ' -> In (nm, val') Σ' -> vrel val val') ,
-      eval Σ' empty_locals h (compile_pipeline Σ f HΣ expΣ expf (_;wf)) h' v ->
+      eval Σ' empty_locals h (compile_pipeline Σ f HΣ (_;wf)) h' v ->
     isFunction v = true.
   Proof.
     intros Hnerase ? ? ? ? ? Heval. pose Normalisation.
@@ -602,15 +602,14 @@ Section firstorder_compile_pipeline.
       unfold Transform.transform at 1 in Heval. cbn - [Transform.transform] in Heval.
       unfold verified_named_erasure_pipeline in Heval.
       revert Heval; destruct_compose; intros.
-      set (precond _ _ _ _ _ _ _ _ _) in Heval.
+      set (precond _ _ _ _ _ _ _) in Heval.
       pose proof (ProofIrrelevance.proof_irrelevance _ p0 p). subst.
       eapply CompileCorrect.compile_correct with (Σ' := Σ') (Γ' := empty_locals) (h:=h) in Heval'.
       2: { intros. split.
            - eapply few_enough_constructors; eauto using post_verified_named_erasure_pipeline_good.
            - eapply few_enough_arguments_in_constructors; eauto using post_verified_named_erasure_pipeline_good. }
       2: { intros. eauto. }
-      2: { intros. unfold verified_named_erasure_pipeline in Σ_erase.
-         revert Σ_erase HΣ'. destruct_compose; intros. eapply HΣ'. }
+      2: { intros. eapply HΣ'. }
       2: { eapply good_for_extraction_supported_env, post_verified_named_erasure_pipeline_good. }
       2: { reflexivity. }
       2: { eapply good_for_extraction_supported_term, post_verified_named_erasure_pipeline_good. }
@@ -618,6 +617,8 @@ Section firstorder_compile_pipeline.
       eapply eval_det in Heval' as [? ?]; try eapply Heval; eauto.
       2: { econstructor. }
       clear Heval H2. eapply isFunction_isfunction_named in o0; eauto.
+      match type of H5 with vrel _ (CompileCorrect.compile_value ?E _) =>
+        set (Σe := E) in H5; clearbody Σe end.
       destruct v''; cbn in H5; try inversion o0; inversion H5; eauto.
   Qed.
 
@@ -633,12 +634,12 @@ Section firstorder_compile_pipeline.
   Qed.
 
   Lemma fo_value_of_irred `{Heap} (Σ : global_env_ext_map) (Hax : PCUICClassification.axiom_free Σ)
-    (HΣ : PCUICTyping.wf_ext Σ) (expΣ : PCUICEtaExpand.expanded_global_env Σ.1) t
-    (expt : PCUICEtaExpand.expanded Σ.1 [] t) i u args
+    (HΣ : PCUICTyping.wf_ext Σ) t
+    i u args
     (wt : ∥ Σ ;;; [] |- t : mkApps (tInd i u) args ∥) (fo : firstorder_ind Σ (firstorder_env Σ) i)
     (Hirred : irred Σ [] t) : firstorder_value Σ [] t.
   Proof.
-    pose proof (red_eval (guard := guard) _ _ Σ Hax HΣ expΣ t expt t i u args wt fo Normalisation
+    pose proof (red_eval (guard := guard) _ _ Σ Hax HΣ t t i u args wt fo Normalisation
       (sq (PCUICReduction.refl_red _ _ _)) Hirred) as [He].
     destruct wt as [wt]. eapply firstorder_value_spec; eauto.
     all: first [ now eapply PCUICWcbvEval.eval_to_value | apply HΣ | constructor ].
@@ -649,7 +650,7 @@ Section firstorder_compile_pipeline.
     (Σ0 := mk_global_env univ [(kn , InductiveDecl mind)] retro),
     let Σ : global_env_ext_map := (build_global_env_map Σ0, univ_decl) in
     let i := mkInd kn ind in
-    forall HΣ expΣ expt
+    forall HΣ
     (fo : firstorder_ind Σ (firstorder_env Σ) i)
     (Hnparam : forall (i : kername) (mdecl : mutual_inductive_body),
         lookup_env Σ i = Some (InductiveDecl mdecl) ->
@@ -659,10 +660,10 @@ Section firstorder_compile_pipeline.
     let Σ_t := (Transform.transform verified_named_erasure_pipeline
     (Σ, tConstruct i n inst)
     (precond Σ (tConstruct i n inst)
-       (mkApps (tInd i inst) []) HΣ expΣ expt wt Normalisation  default_erasure_config)).1 in
+       (mkApps (tInd i inst) []) HΣ wt Normalisation  default_erasure_config)).1 in
     forall Σ' (HΣ' : CompileCorrect.malfunction_env_prop Σ_t Σ')
       (Hax : PCUICClassification.axiom_free Σ) (Hgood : pcuic_good_for_extraction Σ0) h,
-    eval Σ' empty_locals h (compile_pipeline Σ (tConstruct i n inst) HΣ expΣ expt (existT _ _ wt))
+    eval Σ' empty_locals h (compile_pipeline Σ (tConstruct i n inst) HΣ (existT _ _ wt))
     h match Compile.lookup_constructor_args Σ_t i with
     | Some num_args => let num_args_until_m := firstn n num_args in
                       let index := #| filter (fun x => match x with 0 => true | _ => false end) num_args_until_m| in
@@ -673,13 +674,13 @@ Section firstorder_compile_pipeline.
     intros.
     pose proof (Hgood_t := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
       Hgood Hax (tConstruct i n inst) i inst [] wt fo
-      (fo_value_of_irred Σ Hax HΣ expΣ _ expt i inst [] wt fo (tConstruct_irred _ _ _ _ _))).
-    unshelve epose proof (Hthm := verified_malfunction_pipeline_theorem (guard := guard) H H0 Σ Hax HΣ expΣ
-    (tConstruct i n inst) expt (tConstruct i n inst) i inst [] wt fo Hnparam Normalisation _ _ _ Hgood_t Hgood_t Σ' HΣ' h);eauto.
+      (fo_value_of_irred Σ Hax HΣ _ i inst [] wt fo (tConstruct_irred _ _ _ _ _))).
+    unshelve epose proof (Hthm := verified_malfunction_pipeline_theorem (guard := guard) H H0 Σ Hax HΣ
+    (tConstruct i n inst) (tConstruct i n inst) i inst [] wt fo Hnparam Normalisation _ _ _ Hgood_t Hgood_t Σ' HΣ' h);eauto.
     { eapply tConstruct_irred. }
     cbn in Hthm.
-    unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) H H0 Σ HΣ expΣ
-    (tConstruct i n inst) expt (tConstruct i n inst) i inst [] fo Normalisation wt _ Hgood_t Hax);eauto.
+    unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) H H0 Σ HΣ
+    (tConstruct i n inst) (tConstruct i n inst) i inst [] fo Normalisation wt _ Hgood_t Hax);eauto.
     eapply red_eval; eauto.
     { eapply tConstruct_irred. }
     sq. cbn in Hthm'.
@@ -694,8 +695,8 @@ Section firstorder_compile_pipeline.
     set (EGlobalEnv.lookup_env _ _ ) in H3, Hthm.
     case_eq o. 2: { intro X0. rewrite X0 in H3. inversion H3. }
     intros ? eq. rewrite eq in Hthm, H3. pose proof (eq':=eq).
-    unfold o in eq'. eapply (verified_malfunction_pipeline_lookup (guard := guard) H H0 Σ HΣ expΣ
-    (tConstruct i n inst) expt (tConstruct i n inst) i inst [] fo Normalisation wt _ Hgood_t Hgood_t Hax) in eq'.
+    unfold o in eq'. eapply (verified_malfunction_pipeline_lookup (guard := guard) H H0 Σ HΣ
+    (tConstruct i n inst) (tConstruct i n inst) i inst [] fo Normalisation wt _ Hgood_t Hgood_t Hax) in eq'.
     rewrite eq'; eauto.
   Qed.
 
@@ -754,7 +755,7 @@ Section firstorder_compile_pipeline.
   (Σ0 := mk_global_env univ [(kn , InductiveDecl mind)] retro) :
   let Σ : global_env_ext_map := (build_global_env_map Σ0, univ_decl) in
   let i := mkInd kn ind in
-  forall HΣ expΣ expt
+  forall HΣ
   (fo : firstorder_ind Σ (firstorder_env Σ) i)
   (Hnparam : forall (i : kername) (mdecl : mutual_inductive_body),
       lookup_env Σ i = Some (InductiveDecl mdecl) ->
@@ -767,18 +768,18 @@ Section firstorder_compile_pipeline.
   let Σ_t := (Transform.transform verified_named_erasure_pipeline
   (Σ, t)
   (precond Σ t
-     (mkApps (tInd i inst) []) HΣ expΣ expt wt Normalisation default_erasure_config)).1 in
+     (mkApps (tInd i inst) []) HΣ wt Normalisation default_erasure_config)).1 in
   forall Σ' (HΣ' : CompileCorrect.malfunction_env_prop Σ_t Σ')
     (Hax : PCUICClassification.axiom_free Σ) (Hgood : pcuic_good_for_extraction Σ0) h,
   let Σ_v := (Transform.transform
   verified_named_erasure_pipeline
   (Σ, t)
   (precond2 Σ t
-     (mkApps (tInd i inst) []) HΣ expΣ expt wt
+     (mkApps (tInd i inst) []) HΣ wt
      Normalisation default_erasure_config t
-     (red_eval H H0 Σ Hax HΣ expΣ
+     (red_eval H H0 Σ Hax HΣ
         (mkApps (tConstruct i n inst) args)
-        expt t i
+        t i
         inst [] wt fo Normalisation
         (sq
            (PCUICReduction.refl_red Σ []
@@ -794,7 +795,7 @@ Section firstorder_compile_pipeline.
            (tConstruct_tFix_discr i n inst)
            Hirred)))).1 in
   let vargs :=  map (compile_value_mf' Σ0 Σ_v) args in
-  eval Σ' empty_locals h (compile_pipeline Σ (mkApps (tConstruct i n inst) args) HΣ expΣ expt (existT _ _ wt))
+  eval Σ' empty_locals h (compile_pipeline Σ (mkApps (tConstruct i n inst) args) HΣ (existT _ _ wt))
   h match Compile.lookup_constructor_args Σ_t i with
   | Some num_args => let num_args_until_m := firstn n num_args in
                     let index := #| filter (fun x => match x with 0 => false | _ => true end) num_args_until_m| in
@@ -805,16 +806,16 @@ Proof.
   intros.
   pose proof (Hgood_t := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
     Hgood Hax (mkApps (tConstruct i n inst) args) i inst [] wt fo
-    (fo_value_of_irred Σ Hax HΣ expΣ _ expt i inst [] wt fo
+    (fo_value_of_irred Σ Hax HΣ _ i inst [] wt fo
       (mkApps_irred Σ [] (tConstruct i n inst) args (tConstruct_irred Σ [] i n inst)
         (fun H2 : isLambda (tConstruct i n inst) => ssrbool.not_false_is_true H2)
         (tConstruct_tFix_discr i n inst) Hirred))).
-  unshelve epose proof (Hthm := verified_malfunction_pipeline_theorem (guard := guard) H H0 Σ Hax HΣ expΣ
-  (mkApps (tConstruct i n inst) args) expt (mkApps (tConstruct i n inst) args) i inst [] wt fo Hnparam Normalisation _ _ _ Hgood_t Hgood_t _ HΣ' h);eauto.
+  unshelve epose proof (Hthm := verified_malfunction_pipeline_theorem (guard := guard) H H0 Σ Hax HΣ
+  (mkApps (tConstruct i n inst) args) (mkApps (tConstruct i n inst) args) i inst [] wt fo Hnparam Normalisation _ _ _ Hgood_t Hgood_t _ HΣ' h);eauto.
   { eapply mkApps_irred; eauto. eapply tConstruct_irred. eapply tConstruct_tFix_discr. }
   cbn in Hthm.
-  unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) H H0 Σ HΣ expΣ
-  (mkApps (tConstruct i n inst) args) expt (mkApps (tConstruct i n inst) args) i inst [] fo Normalisation wt _ Hgood_t Hax);eauto.
+  unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) H H0 Σ HΣ
+  (mkApps (tConstruct i n inst) args) (mkApps (tConstruct i n inst) args) i inst [] fo Normalisation wt _ Hgood_t Hax);eauto.
   { eapply red_eval; eauto.
     eapply mkApps_irred; eauto. eapply tConstruct_irred. eapply tConstruct_tFix_discr. }
   sq.
@@ -831,9 +832,10 @@ Proof.
   set (EGlobalEnv.lookup_env _ _ ) in H4, Hthm.
   case_eq o. 2: { intro X0. rewrite X0 in H4. inversion H4. }
   intros ? eq. rewrite eq in Hthm, H4. pose proof (eq':=eq).
-  unfold o in eq'. eapply (verified_malfunction_pipeline_lookup (guard := guard) H H0 Σ HΣ expΣ
-  (mkApps (tConstruct i n inst) args) expt (mkApps (tConstruct i n inst) args) i inst [] fo Normalisation wt _ Hgood_t Hgood_t Hax) in eq'.
+  unfold o in eq'. eapply (verified_malfunction_pipeline_lookup (guard := guard) H H0 Σ HΣ
+  (mkApps (tConstruct i n inst) args) (mkApps (tConstruct i n inst) args) i inst [] fo Normalisation wt _ Hgood_t Hgood_t Hax) in eq'.
   rewrite eq'; eauto.
+  clear Hgood_t.
   destruct args; [inversion Hargs |].
   destruct g; [inversion H4 |]. cbn in *.
   destruct (nth_error _ _); [|inversion H4].
@@ -1115,16 +1117,16 @@ Proof.
   `{WcbvFlags} (cf:=config.extraction_checker_flags)
   univ retro univ_decl kn mind :
   let Σ : global_env_ext_map := (build_global_env_map (mk_global_env univ [(kn , InductiveDecl mind)] retro), univ_decl) in
-  forall t T HΣ expΣ expt typing
+  forall t T HΣ typing
   (Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
   let Σ_erase := (Transform.transform verified_named_erasure_pipeline (Σ, t)
-                  (precond Σ t T HΣ expΣ expt typing Normalisation default_erasure_config)).1 in
+                  (precond Σ t T HΣ typing Normalisation default_erasure_config)).1 in
   CompileCorrect.malfunction_env_prop Σ_erase [].
   Proof.
     red. intros. cbn in *. unfold EGlobalEnv.declared_constant, EGlobalEnv.declared_inductive,
     EGlobalEnv.declared_minductive in *.
-    eapply (verified_named_erasure_pipeline_lookup_env_in (guard := guard) _ _ _ HΣ expΣ t expt Hgood_t Normalisation) in H2 as [? [? ?]]; eauto.
+    eapply (verified_named_erasure_pipeline_lookup_env_in (guard := guard) _ _ _ HΣ t Hgood_t Normalisation) in H2 as [? [? ?]]; eauto.
     cbn in H2. destruct (c == kn); inversion H2. rewrite <- H7 in H5. inversion H5.
   Qed.
 
@@ -1148,19 +1150,19 @@ Proof.
       lookup_env Σ i = Some (InductiveDecl mdecl) -> ind_npars mdecl = 0),
      let adt := RocqType_to_camlType mind Hparam Hfo in
     pcuic_good_for_extraction (mk_global_env univ [(kn , InductiveDecl mind)] retro) ->
-    forall (wfΣ : PCUICTyping.wf_ext Σ) expΣ,
+    forall (wfΣ : PCUICTyping.wf_ext Σ),
     with_constructor_as_block = true ->
     forall v ind Eind,
     ind < List.length (snd adt) ->
     lookup_inductive Σ (mkInd kn ind) = Some (mind, Eind) ->
     realize_ADT _ _ [] [] adt [] All_nil ind v ->
-    exists t expt (typing : ∥Σ ;;; [] |- t : tInd (mkInd kn ind) []∥),
+    exists t (typing : ∥Σ ;;; [] |- t : tInd (mkInd kn ind) []∥),
     irred Σ [] t /\
-       forall h, eval [] empty_locals h (compile_pipeline Σ t wfΣ expΣ expt (existT _  (tInd (mkInd kn ind) []) typing)) h v.
+       forall h, eval [] empty_locals h (compile_pipeline Σ t wfΣ (existT _  (tInd (mkInd kn ind) []) typing)) h v.
   Proof.
     rename H into HEnv. rename H0 into Hcompat. rename H1 into H.
-    intros Σ HfoΣ Hfo Hnparam adt good wfΣ expΣ Hflag v ind Eind Hind Hlookup [step Hrel].
-    revert kn mind Hparam Hindices Hmono Hfin v ind Eind Σ HfoΣ Hfo Hnparam adt good wfΣ expΣ Hflag Hind Hlookup Hrel.
+    intros Σ HfoΣ Hfo Hnparam adt good wfΣ Hflag v ind Eind Hind Hlookup [step Hrel].
+    revert kn mind Hparam Hindices Hmono Hfin v ind Eind Σ HfoΣ Hfo Hnparam adt good wfΣ Hflag Hind Hlookup Hrel.
     induction step; intros; [inversion Hrel|].
     apply leb_correct in Hind. simpl in Hrel, Hind.
     unfold Nat.ltb in Hrel. rewrite Hind in Hrel.
@@ -1223,15 +1225,7 @@ Proof.
         { intros b m hx; eapply Hcstr_gen in hx as [hctx _].
           now eapply is_assumption_context_length in hctx. }
       exists (tConstruct (mkInd kn ind) k' []).
-      unshelve refine (let expt := _ in ex_intro _ expt _).
-      { eapply PCUICEtaExpand.expanded_tConstruct_app with (mind := mind) (idecl := x) (cdecl := x0) (args:=[]).
-        3: eauto. { unfold declared_constructor, declared_inductive. now cbn. }
-           unshelve erewrite RocqType_to_camlType'_nth in Ha; eauto.
-           eapply RocqType_to_camlType_oneind_nth in Ha as [? [? ?]].
-           erewrite Hnparam. 2: cbn; now erewrite ReflectEq.eqb_refl.
-           erewrite <- Hcstr; eauto. cbn. rewrite e0 in H0.
-           inversion H0. destruct As; inversion Ha''; subst. clear - H1; cbn in *; lia. }
-      clearbody expt. unshelve refine (let wt := _ in ex_intro _ wt _).
+      unshelve refine (let wt := _ in ex_intro _ wt _).
       { unshelve epose proof (Htyp := type_Construct Σ [] (mkInd kn ind) k' [] mind x x0 _ _ _).
           ** econstructor.
           ** unfold declared_constructor, declared_inductive. now cbn.
@@ -1291,13 +1285,13 @@ Proof.
           destruct ind_finite; inversion Hfin; eauto. }
         pose proof (Hgood_t := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
           good Hax (tConstruct i k' []) i [] [] wt ltac:(eassumption)
-          (fo_value_of_irred Σ Hax wfΣ expΣ _ expt i [] [] wt ltac:(eassumption) (tConstruct_irred _ _ _ _ _))).
-        unshelve epose proof (Hcompile := compile_pipeline_tConstruct_nil _ _ _ _ _ _ _ _ wfΣ expΣ expt _ _ _ wt [] _ Hax good h); eauto.
+          (fo_value_of_irred Σ Hax wfΣ _ i [] [] wt ltac:(eassumption) (tConstruct_irred _ _ _ _ _))).
+        unshelve epose proof (Hcompile := compile_pipeline_tConstruct_nil _ _ _ _ _ _ _ _ wfΣ _ _ _ wt [] _ Hax good h); eauto.
         { eapply Malfunction_ind_env_empty. exact Hgood_t. }
         unfold Compile.lookup_constructor_args, EGlobalEnv.lookup_inductive, EGlobalEnv.lookup_minductive in Hcompile.
         cbn in Hcompile. rewrite Hrel.
-        unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ expΣ
-        (tConstruct i k' []) expt (tConstruct i k' []) i [] [] _ Normalisation wt _ Hgood_t Hax);eauto.
+        unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ
+        (tConstruct i k' []) (tConstruct i k' []) i [] [] _ Normalisation wt _ Hgood_t Hax);eauto.
         { eapply red_eval with (args := []); eauto.
           clear. eapply tConstruct_irred. }
         inversion Hthm'; subst; clear Hthm'; rename H2 into Hthm'.
@@ -1309,11 +1303,11 @@ Proof.
         set (EGlobalEnv.lookup_env _ _) in Hthm'.
         case_eq o. 2: { intro He; rewrite He in Hthm'. cbn in Hthm'. inversion Hthm'. }
         intros ? He. inversion H1; subst. rewrite He in Hthm'. pose proof (He' := He).
-        unfold o in He. eapply (verified_malfunction_pipeline_lookup (guard := guard) P HHeap Σ wfΣ expΣ
-        (tConstruct i k' []) expt (tConstruct i k' []) i [] [] _ _ wt _ Hgood_t Hgood_t Hax) in He; eauto.
+        unfold o in He. eapply (verified_malfunction_pipeline_lookup (guard := guard) P HHeap Σ wfΣ
+        (tConstruct i k' []) (tConstruct i k' []) i [] [] _ _ wt _ Hgood_t Hgood_t Hax) in He; eauto.
         rewrite He in Hcompile. destruct g. { inversion Hthm'. }
-        eapply (verified_named_erasure_pipeline_lookup_env_in' (guard := guard) P HHeap Σ wfΣ expΣ
-        (tConstruct i k' []) expt (tConstruct i k' []) i [] [] _ _ wt _ Hgood_t Hgood_t Hax) in He' as [? [? ?]]; eauto.
+        eapply (verified_named_erasure_pipeline_lookup_env_in' (guard := guard) P HHeap Σ wfΣ
+        (tConstruct i k' []) (tConstruct i k' []) i [] [] _ _ wt _ Hgood_t Hgood_t Hax) in He' as [? [? ?]]; eauto.
         cbn in H2. rewrite ReflectEq.eqb_refl in H2. inversion H2; cbn in H4; subst. clear H2 Hthm'.
         rewrite H4 in Hcompile. cbn in Hcompile. rewrite nth_error_map nth_error_mapi in Hcompile.
         rewrite e in Hcompile. cbn in Hcompile.
@@ -1340,10 +1334,10 @@ Proof.
       + pose proof (HTs' := HTs). apply filter_nth_error in HTs. destruct HTs as [HTs _].
         subst.
         assert (Forall2 (fun v T =>
-        (exists t (expt : PCUICEtaExpand.expanded Σ [] (fst t))
+        (exists t
                (wt : ∥ (Σ , univ_decl) ;;; [] |- fst t : tInd (mkInd kn (#|ind_bodies mind| - S (snd t))) [] ∥),
         irred Σ [] (fst t) /\
-        (forall h, eval [] empty_locals h (compile_pipeline Σ (fst t) wfΣ expΣ expt (_ ; wt)) h v)
+        (forall h, eval [] empty_locals h (compile_pipeline Σ (fst t) wfΣ (_ ; wt)) h v)
         /\ (0 <= snd t) /\ (snd t < #|ind_bodies mind|) /\ T = Rel (#|ind_bodies mind| - S (snd t)))) v' (T::Ts)).
         {
           assert (Forall (fun T => exists l l', In (l ++ [T] ++ l') (nth ind (RocqType_to_camlType' (Σb:=[]) mind Hparam Hfo) [])) (T::Ts)).
@@ -1371,9 +1365,9 @@ Proof.
               eapply IHstep in H0; eauto.
               2: { unfold RocqType_to_camlType; cbn. now rewrite RocqType_to_camlType'_length. }
               destruct H0 as [t' H0]. cbn.
-              exists (t',i - #|l0|). cbn. intros. destruct H0 as [expt [wt H0]].
+              exists (t',i - #|l0|). cbn. intros. destruct H0 as [wt H0].
               cbn in H0. destruct H0.
-              exists expt, wt. repeat split; eauto. lia.
+              exists wt. repeat split; eauto. lia.
               unfold lookup_inductive, lookup_inductive_gen, lookup_minductive_gen, lookup_env. cbn.
               rewrite ReflectEq.eqb_refl. erewrite nth_error_nth'; cbn; [eauto|lia].
               Unshelve. all:eauto. apply wfΣ.
@@ -1382,20 +1376,16 @@ Proof.
         pose proof (Hv'Ts := Forall2_length H0).
         destruct (Forall2_exists _ _ _ _ _ _ H0) as [lv' Hlv']. clear H0.
         eapply Forall2_sym in Hlv'.
-        destruct (Forall2_exists_dep _ _ _ _ _ _ Hlv') as [explv Hlv''].
-        clear Hlv'. rename Hlv'' into Hlv'.
         destruct (Forall2_exists_dep _ _ _ _ _ _ Hlv') as [typ_lv Hlv''].
         clear Hlv'. rename Hlv'' into Hlv'. cbn in Hlv'.
         eapply Forall_Forall2_and_inv in Hlv' as [Hlv' Hirred].
         eapply Forall_map in Hirred.
-        rewrite (zipAll_fst _ _ (fun x => (x.π1).1)) in Hirred.
         rewrite (zipAll_fst _ _ fst) in Hirred.
         eapply Forall2_and_inv in Hlv' as [Hlv'' Hlv'].
         pose proof (Forall2_forall _ _ Hlv''). clear Hlv''. rename H0 into Hlv_eval.
         eapply (Forall2_map (fun tu a => 0 <= tu /\
           (tu < #|ind_bodies mind| /\ a = Rel (#|ind_bodies mind| - S tu)))) in Hlv'.
         rewrite zip_snd in Hlv'; eauto.
-        rewrite (zipAll_fst _ _ (fun x => (x.π1).2)) in Hlv'.
         rewrite (zipAll_fst _ _ snd) in Hlv'.
         set (t := mkApps (tConstruct (mkInd kn ind) k' []) (map fst lv')).
         assert (HEind: nth_error (ind_bodies mind) ind = Some Eind).
@@ -1418,30 +1408,11 @@ Proof.
             now rewrite Hk' in hfo_Eind.  }
         assert (Hconstructor: declared_constructor Σ.1 (mkInd kn ind,k') mind Eind decl).
         { red. split; eauto. }
-        assert (expt : PCUICEtaExpand.expanded Σ.1 [] t).
-        { eapply PCUICEtaExpand.expanded_tConstruct_app; eauto.
-          2: { eapply All_Forall. now apply All_map. }
-          erewrite Hnparam; cbn. 2: now erewrite ReflectEq.eqb_refl.
-          rewrite length_map. eapply Forall2_length in Hlv'.
-          rewrite length_map in Hlv'. rewrite Hlv'.
-          revert Hind HEind Hk' HTs' Hwit; intros.
-          destruct Hwit as [A [HA [HA' _]]]. rewrite Nat.sub_0_r in HTs'. rewrite HTs' in HA'.
-          inversion HA'; subst; clear HA'.
-          rewrite RocqType_to_camlType'_length in Hind.
-          unshelve erewrite RocqType_to_camlType'_nth in HA; eauto.
-          unshelve eapply RocqType_to_camlType_oneind_nth_ctors in HA; eauto.
-          destruct HA as [? HA].
-          eapply RocqType_to_camlType_ind_ctors_nth in HA.
-          destruct HA as [a0 [? [? ?]]]. rewrite Hk' in H1. symmetry in H1; inversion H1; subst; clear H1.
-          revert x0 H2. rewrite Hparam. rewrite app_nil_r. intros.
-          rewrite H2. rewrite RocqType_to_camlType_ind_ctors_length.
-          rewrite length_rev. epose (context_assumptions_length_bound (cstr_args decl)). lia.
-        }
         assert (Hcstr_indices : cstr_indices decl = []).
         { apply MRList.length_nil. erewrite @cstr_indices_length with (Σ:=Σ) (ind:=(mkInd kn ind,k')); eauto.
           cbn. eapply nth_error_forall in Hindices; eauto.
                cbn in Hindices. now rewrite Hindices. }
-        exists t; exists expt.
+        exists t.
         assert (wt : ∥ Σ;;; [] |- t : tInd (mkInd kn ind) [] ∥).
         {
         clear Hlv_eval. set (typ_lv' := typ_lv) in Hirred.
@@ -1473,11 +1444,6 @@ Proof.
           unfold cstr_concl, cstr_concl_head.
           rewrite Hparam Hcstr_indices. cbn. rewrite <- plus_n_O. intro.
           revert typ_lv; intro.
-          eapply @All_map with (P := fun a =>
-          (Σ, univ_decl);;; []
-           |- a.1 : tInd {| inductive_mind := kn;
-           inductive_ind := #|ind_bodies mind| - S a.2 |} []) in typ_lv.
-          rewrite (zipAll_fst _ _ id) map_id in typ_lv.
           eapply @All_All2_refl with (R := fun a b: term * nat =>
             (Σ, univ_decl);;; []
              |- a.1 : tInd {| inductive_mind := kn;
@@ -1515,13 +1481,13 @@ Proof.
         { unfold firstorder_ind. cbn. rewrite ReflectEq.eqb_refl. eapply andb_and.
           split; eauto. clear -Hfin. destruct ind_finite; eauto. }
         pose proof (Hgood_t := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
-          good Hax t i [] [] wt Hfo_ind (fo_value_of_irred Σ Hax wfΣ expΣ _ expt i [] [] wt Hfo_ind Hirred_t)).
-        unshelve epose proof (Hcompile := compile_pipeline_tConstruct_cons _ _ _ _ _ _ _ _ _ wfΣ expΣ expt _ _ _ _ _ wt _ _ Hax good h); eauto.
+          good Hax t i [] [] wt Hfo_ind (fo_value_of_irred Σ Hax wfΣ _ i [] [] wt Hfo_ind Hirred_t)).
+        unshelve epose proof (Hcompile := compile_pipeline_tConstruct_cons _ _ _ _ _ _ _ _ _ wfΣ _ _ _ _ _ wt _ _ Hax good h); eauto.
         { cbn. now rewrite ReflectEq.eqb_refl. }
         { rewrite length_map. eapply Forall2_length in Hlv'. rewrite length_map in Hlv'. cbn in Hlv'; lia. }
         2: { eapply Malfunction_ind_env_empty. exact Hgood_t. }
-        unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ expΣ
-        t expt t _ [] [] _ Normalisation wt _ Hgood_t Hax);eauto.
+        unshelve epose proof (Hthm' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ
+        t t _ [] [] _ Normalisation wt _ Hgood_t Hax);eauto.
         { eapply red_eval with (args := []); eauto. }
         inversion Hthm'; subst; clear Hthm'; rename H2 into Hthm'.
         cbn in Hthm'; cbn in Hcompile.
@@ -1549,25 +1515,24 @@ Proof.
           unfold vv; clear vv Hcompile. revert Hlv_eval; intro.
           rewrite -/ t. rewrite <- (map_id v'). specialize (Hlv_eval h).
           eapply Forall2_map_eq. set (Σ0 := mk_global_env _ _ _) in Σ.
-          rewrite -/ Σ -/ Σ0. set (precond2 _ _ _ _ _ _ _ _ _ _ _). unfold t.
+          rewrite -/ Σ -/ Σ0. set (precond2 _ _ _ _ _ _ _ _ _). unfold t.
           set (f := compile_value_mf' _ _).
           eapply Forall2_Forall_mix; try apply Hirred.
           erewrite Hnparam, skipn_0 in H3.
           2: cbn; now erewrite ReflectEq.eqb_refl.
           set (ff:= fun v : term => _) in H3.
           eapply (Forall_map ff) in H3.
-          eapply Forall2_Forall_mix; try apply H3. set (precond2 _ _ _ _ _ _ _ _ _ _ _).
-          eapply (Forall2_impl (fun x y => firstorder_evalue_block (Transform.transform verified_named_erasure_pipeline (Σ, t) p0).1 (ff (x.π1.π1.1))
-              -> irred Σ [] x.π1.π1.1 -> f (x.π1.π1.1) = y.1)) in Hlv_eval.
+          eapply Forall2_Forall_mix; try apply H3. set (precond2 _ _ _ _ _ _ _ _ _).
+          eapply (Forall2_impl (fun x y => firstorder_evalue_block (Transform.transform verified_named_erasure_pipeline (Σ, t) p0).1 (ff (x.π1.1))
+              -> irred Σ [] x.π1.1 -> f (x.π1.1) = y.1)) in Hlv_eval.
           {
             eapply (Forall2_map (fun x y => firstorder_evalue_block (Transform.transform verified_named_erasure_pipeline (Σ, t) p0).1  (ff x) -> irred Σ [] x -> f x = y)) in Hlv_eval.
             rewrite zip_fst in Hlv_eval; eauto.
-            rewrite (zipAll_fst _ _ (fun x => (x.π1).1)) in Hlv_eval.
             rewrite (zipAll_fst _ _ fst) in Hlv_eval.
             eapply Forall2_sym; eauto.
             eapply Forall2_impl; eauto. intros. symmetry; eauto.
           }
-          { intros. destruct a, b; cbn. destruct x; cbn. destruct x. cbn; clear f. cbn in H5, H6.
+          { intros. destruct a, b; cbn. destruct x; cbn. cbn; clear f. cbn in H5, H6.
             pose Normalisation. set (Σ_t := (_).1).
             erewrite (ProofIrrelevance.proof_irrelevance _ p0 p) in H5.
             rewrite -/ Σ_t -/ Σ0 in H5. set (compile_value_box _ _ _) in *.
@@ -1576,32 +1541,32 @@ Proof.
               {| inductive_mind := kn; inductive_ind := #|ind_bodies mind| - S n |}).
             { clear -Hfo_ind. first [exact Hfo_ind | cbn; rewrite ReflectEq.eqb_refl; reflexivity]. }
             pose proof (Hgood_t0 := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
-              good Hax t0 _ [] [] s Hfo_t0 (fo_value_of_irred Σ Hax wfΣ expΣ t0 e _ [] [] s Hfo_t0 H6)).
-            unshelve epose proof (Hfo' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ expΣ
-              t0 e t0 _ [] [] Hfo_t0 Normalisation s _ Hgood_t0 Hax).
+              good Hax t0 _ [] [] s Hfo_t0 (fo_value_of_irred Σ Hax wfΣ t0 _ [] [] s Hfo_t0 H6)).
+            unshelve epose proof (Hfo' := verified_named_erasure_pipeline_fo (guard := guard) P HHeap Σ wfΣ
+              t0 t0 _ [] [] Hfo_t0 Normalisation s _ Hgood_t0 Hax).
             { eapply red_eval with (args:=[]); eauto. }
             unfold Σ_t. erewrite (ProofIrrelevance.proof_irrelevance _ p).
-            set (p2 := precond2 _ _ _ _ _ _ _ _ _ _ _) in Hfo'.
+            set (p2 := precond2 _ _ _ _ _ _ _ _ _) in Hfo'.
             erewrite (ProofIrrelevance.proof_irrelevance _ p2) in Hfo'.
             unfold Σ_t in H5.
             erewrite (ProofIrrelevance.proof_irrelevance _ p) in H5.
-            unshelve erewrite (compile_value_mf_fo (guard := guard) P HHeap Σ wfΣ expΣ Normalisation
-              t0 _ e s Hgood_t0 _ t expt _ wt Hgood_t).
+            unshelve erewrite (compile_value_mf_fo (guard := guard) P HHeap Σ wfΣ Normalisation
+              t0 _ s Hgood_t0 _ t _ wt Hgood_t).
             2,3: eauto.
-            set (pt0 := precond _ _ _ _ _ _ _ _ _). clearbody pt0.
-            unshelve epose proof (Heval' := verified_malfunction_pipeline_theorem_gen (guard := guard) P HHeap Σ wfΣ expΣ
-              t0 e t0 _ [] [] Hfo_t0 Hnparam Normalisation s _ Hgood_t0 Hgood_t0 _ _ _ h); eauto.
+            set (pt0 := precond _ _ _ _ _ _ _). clearbody pt0.
+            unshelve epose proof (Heval' := verified_malfunction_pipeline_theorem_gen (guard := guard) P HHeap Σ wfΣ
+              t0 t0 _ [] [] Hfo_t0 Hnparam Normalisation s _ Hgood_t0 Hgood_t0 _ _ _ h); eauto.
             { eapply red_eval with (args:=[]); eauto. }
             2: eapply Malfunction_ind_env_empty; exact Hgood_t0.
             cbn in Heval'.
-            assert ((compile_malfunction_pipeline expΣ e s).2 =
-                     compile_pipeline _ t0 _ expΣ e (_ ; s)).
+            assert ((compile_malfunction_pipeline s).2 =
+                     compile_pipeline Σ t0 _ (_ ; s)).
             { Transparent compile_pipeline. reflexivity. Opaque verified_named_erasure_pipeline. }
             rewrite H7 in Heval'; clear H7.
             unshelve eapply eval_det in H4 as [? ?]; try apply Heval'; eauto.
             2: { intros. inversion H7. }
             2: { intros; econstructor. }
-            set (pt0' := precond2 _ _ _ _ _ _ _ _ _ _ _) in H7. clearbody pt0'.
+            set (pt0' := precond2 _ _ _ _ _ _ _ _ _) in H7. clearbody pt0'.
             eapply isPure_value_vrel_eq in H7.
             2:{
               eapply (compile_value_pure Σ); eauto. destruct s as [s].
@@ -1653,7 +1618,7 @@ Proof.
       lookup_env Σ i = Some (InductiveDecl mdecl) -> ind_npars mdecl = 0),
     let adt := RocqType_to_camlType mind Hparam Hfo in
     pcuic_good_for_extraction (mk_global_env univ [(kn , InductiveDecl mind)] retro) ->
-    forall (wfΣ : PCUICTyping.wf_ext Σ) (expΣ : PCUICEtaExpand.expanded_global_env Σ.1),
+    forall (wfΣ : PCUICTyping.wf_ext Σ),
     with_constructor_as_block = true ->
     forall v ind Eind,
     ind < List.length (snd adt) ->
@@ -1662,11 +1627,11 @@ Proof.
     realize_ADT_gen _ _ [] [] adt n [] All_nil ind v ->
     realize_value _ _ [] (to_list (realize_ADT_gen P HP [] [] adt n [] All_nil ) #|ind_bodies mind|) [] (Rel ind) v.
   Proof.
-    intros ? ? ? ? ? ? wfΣ ? ? ? ? ? Hind Hlookup n Hadt.
+    intros ? ? ? ? ? ? wfΣ ? ? ? ? Hind Hlookup n Hadt.
     pose proof (Heval := ex_intro _ n Hadt : realize_ADT P HP [] [] adt [] All_nil ind v).
     pose proof (camlValue_to_RocqValue (funext:=funext) univ retro univ_decl kn mind Hheap_refl
                 Hparam Hindices Hmono Hfin empty_heap HfoΣ Hfo Hnparam H3 wfΣ
-                expΣ H4 v ind Eind Hind Hlookup Heval) as [t [Hexp [wt [Hirred Heval']]]]; eauto.
+                H4 v ind Eind Hind Hlookup Heval) as [t [wt [Hirred Heval']]]; eauto.
     clear Heval; rename Heval' into Heval.
     intros h. specialize (Heval h). eexists; exists h.
     split; eauto. intros h1 h2 v' Heval'.
@@ -1912,16 +1877,14 @@ Lemma RocqValue_to_CamlValue {funext : Funext} {P : Pointer} {H : CompatiblePtr 
   forall (wfΣ : PCUICTyping.wf_ext Σ)
   (Hnparam : forall (i : kername) (mdecl : mutual_inductive_body),
      lookup_env Σ i = Some (InductiveDecl mdecl) -> ind_npars mdecl = 0)
-  (expΣ : PCUICEtaExpand.expanded_global_env Σ)
-  (expt : PCUICEtaExpand.expanded Σ [] t)
   (wt : ∥ Σ ;;; [] |- t : tInd (mkInd kn ind) []∥)
   (Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
   realize_term P HP [] []
                     [(kn, realize_ADT P HP [] [] adt)] (Adt kn ind [])
-                    (compile_pipeline Σ t wfΣ expΣ expt (_ ; wt)).
+                    (compile_pipeline Σ t wfΣ (_ ; wt)).
 Proof.
-  intros ? ? ? ? ? ? Hlookup ? ? ? ? ? Hgood_t. cbn. rewrite ReflectEq.eqb_refl.
+  intros ? ? ? ? ? ? Hlookup ? ? ? Hgood_t. cbn. rewrite ReflectEq.eqb_refl.
   intros ? ? ? Heval_compile.
   pose (H4 := Normalisation).
   assert (Hfo : is_true (forallb (@firstorder_oneind (firstorder_env (Σ0 , univ_decl)) mind) (ind_bodies mind))).
@@ -1952,15 +1915,15 @@ Proof.
     now eapply PCUICWcbvEval.eval_to_value. }
   pose proof (Hgood_val := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
     Hgood Hax val i [] [] (sq wval) fo Hval_fo).
-  unshelve epose proof (Heval' := verified_malfunction_pipeline_theorem_gen (guard := guard) P HP Σ wfΣ expΣ
-  t expt val i [] [] fo Hnparam Normalisation (sq wt) _ Hgood_t Hgood_val _ _ _); eauto.
+  unshelve epose proof (Heval' := verified_malfunction_pipeline_theorem_gen (guard := guard) P HP Σ wfΣ
+  t val i [] [] fo Hnparam Normalisation (sq wt) _ Hgood_t Hgood_val _ _ _); eauto.
   2: { unshelve eapply Malfunction_ind_env_empty; try exact Hgood_t; clear Hgood_t Hgood_val; eauto. }
-  assert ((compile_malfunction_pipeline expΣ expt (sq wt)).2 =
-    compile_pipeline _ t _ expΣ expt (_ ; sq wt)).
+  assert ((compile_malfunction_pipeline (sq wt)).2 =
+    compile_pipeline _ t _ (_ ; sq wt)).
   { Transparent compile_pipeline. reflexivity. Opaque verified_named_erasure_pipeline. }
   rewrite H5 in Heval'. clear H5.
-  unshelve epose proof (Hfo' := verified_named_erasure_pipeline_fo (guard := guard) P HP Σ wfΣ expΣ
-  t expt val i [] [] fo Normalisation (sq wt) _ Hgood_val _); eauto.
+  unshelve epose proof (Hfo' := verified_named_erasure_pipeline_fo (guard := guard) P HP Σ wfΣ
+  t val i [] [] fo Normalisation (sq wt) _ Hgood_val _); eauto.
   Opaque verified_named_erasure_pipeline.
   rewrite -/ Σ in Heval', Hfo'. cbn in Heval'. sq.
   assert (Hindval : isConstruct_ind val = i).
@@ -1977,9 +1940,9 @@ Proof.
     unshelve eapply PCUICInductiveInversion.Construct_Ind_ind_eq' with (args' := []) in wval; eauto.
     repeat destruct wval as [? wval]. repeat destruct p.
     subst. reflexivity. }
-  rewrite (compile_value_mf_eq _ _ _ _ _ _ _ _ _ _ _ (sq wt)) in Heval'; eauto.
+  rewrite (compile_value_mf_eq _ _ _ _ _ _ _ _ _ (sq wt)) in Heval'; eauto.
 
-  unshelve epose proof (Hlookup_Σ := verified_named_erasure_pipeline_lookup_env_in' (guard := guard) _ _ _ wfΣ expΣ _ expt val
+  unshelve epose proof (Hlookup_Σ := verified_named_erasure_pipeline_lookup_env_in' (guard := guard) _ _ _ wfΣ _ val
     i []
     [] fo Normalisation (sq wt) (sq Heval) Hgood_t Hgood_val Hax kn); eauto.
 
@@ -2000,7 +1963,7 @@ Proof.
   2: { intro. econstructor. }
 
   unshelve eapply isPure_value_vrel_eq in Heval'; eauto.
-  clear Hgood_t wt t expt Heval Hlookup Eind Heval_compile Hpure Hindlt fo.
+  clear Hgood_t wt t Heval Hlookup Eind Heval_compile Hpure Hindlt fo.
   change ind with (inductive_ind i).
   rewrite Hindval in wval. rewrite Hindval.
 
@@ -2456,16 +2419,15 @@ Proof.
   forall (wt : ∥Σ ;;; [] |- t : tInd (mkInd kn ind) []∥)
   (Hnparam : forall (i : kername) (mdecl : mutual_inductive_body),
      lookup_env Σ i = Some (InductiveDecl mdecl) -> ind_npars mdecl = 0)
-  wfΣ (expΣ : PCUICEtaExpand.expanded_global_env Σ)
-  (expt : PCUICEtaExpand.expanded Σ [] t)
+  wfΣ
   (Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true),
   forall h v, R_heap h h ->
-    eval [] empty_locals h (compile_pipeline Σ t wfΣ expΣ expt (_ ; wt)) h v
+    eval [] empty_locals h (compile_pipeline Σ t wfΣ (_ ; wt)) h v
     -> realize_ADT _ _ [] [] adt [] All_nil ind v.
   Proof.
-    intros ? ? ? ? ? ? Hlookup wt ? ? ? ? Hgood_t ? ? ? Heval.
-    unshelve epose proof (Hreal := RocqValue_to_CamlValue _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_t); eauto.
+    intros ? ? ? ? ? ? Hlookup wt ? ? Hgood_t ? ? ? Heval.
+    unshelve epose proof (Hreal := RocqValue_to_CamlValue _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_t); eauto.
     eapply etf.
     cbn in Hreal. rewrite ReflectEq.eqb_refl in Hreal; eauto.
   Qed.
@@ -2477,14 +2439,14 @@ Lemma verified_named_erasure_pipeline_irrel `{Heap} p precond precond' :
   assert (precond = precond') by apply ProofIrrelevance.proof_irrelevance. now subst.
 Qed.
 
-Lemma compile_pipeline_eq {H : Pointer} {H0 : Heap} {Σ} {t wfΣ expΣ expt pre} :
-  compile_pipeline Σ t wfΣ expΣ expt pre =
-  (compile_malfunction_pipeline expΣ expt pre.π2 (Normalisation:=Normalisation)).2.
+Lemma compile_pipeline_eq {H : Pointer} {H0 : Heap} {Σ} {t wfΣ pre} :
+  compile_pipeline Σ t wfΣ pre =
+  (compile_malfunction_pipeline pre.π2 (Normalisation:=Normalisation)).2.
 Proof. reflexivity. Qed.
 
-Lemma compile_malfunction_pipeline_eq {H : Pointer} {H0 : Heap} {Σ : global_env_ext_map} {t wfΣ expΣ expt} {pre : sigT (fun T => ∥ Σ ;;; [] |- t : T ∥)} :
-  compile_malfunction_pipeline (T:=pre.π1) expΣ expt pre.π2 (Normalisation:=Normalisation) =
-  Transform.transform verified_malfunction_pipeline (Σ, t) (precond Σ t pre.π1 wfΣ expΣ expt pre.π2 Normalisation default_erasure_config).
+Lemma compile_malfunction_pipeline_eq {H : Pointer} {H0 : Heap} {Σ : global_env_ext_map} {t wfΣ} {pre : sigT (fun T => ∥ Σ ;;; [] |- t : T ∥)} :
+  compile_malfunction_pipeline (T:=pre.π1) pre.π2 (Normalisation:=Normalisation) =
+  Transform.transform verified_malfunction_pipeline (Σ, t) (precond Σ t pre.π1 wfΣ pre.π2 Normalisation default_erasure_config).
 Proof. reflexivity. Qed.
 
 Opaque compile_pipeline compile_malfunction_pipeline.
@@ -2501,28 +2463,26 @@ Lemma compile_compose {funext:Funext} {P:Pointer} {H:Heap} {HP : @CompatiblePtr 
   let Σ : global_env_ext_map := (build_global_env_map Σ0, univ_decl) in
   forall
   (Hax : PCUICClassification.axiom_free Σ)
-  wfΣ expΣ expt (wt : ∥Σ ;;; [] |- t : tProd na A B∥) expu (wu : ∥Σ ;;; [] |- u : A∥)
+  wfΣ (wt : ∥Σ ;;; [] |- t : tProd na A B∥) (expt : PCUICEtaExpand.expanded Σ [] t) (wu : ∥Σ ;;; [] |- u : A∥)
   (Hgood_t : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr) = true)
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr) = true)
   (Hgood_u : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true),
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true),
   ∥Extract.nisErasable Σ [] t∥ ->
   ∥Extract.nisErasable Σ [] (tApp t u)∥ ->
-  eval [] empty_locals h (compile_pipeline Σ u wfΣ expΣ expu (_ ; wu)) h v ->
+  eval [] empty_locals h (compile_pipeline Σ u wfΣ (_ ; wu)) h v ->
   eval [] empty_locals h u' h' v ->
-  eval [] empty_locals h (Mapply (compile_pipeline Σ t wfΣ expΣ expt (_ ; wt),[u'])) h' w ->
-  exists exptu wtu w' ,
+  eval [] empty_locals h (Mapply (compile_pipeline Σ t wfΣ (_ ; wt),[u'])) h' w ->
+  exists wtu w' ,
       vrel w w' /\
-      eval [] empty_locals h (compile_pipeline Σ (tApp t u) wfΣ expΣ exptu (B {0 := u}; wtu)) h w'.
+      eval [] empty_locals h (compile_pipeline Σ (tApp t u) wfΣ (B {0 := u}; wtu)) h w'.
 Proof.
-  intros ? ? ? ? ? ? ? ? Hgood_t Hgood_u Herase_t Herase Hu Hu' Happ.
-  assert (exptu : PCUICEtaExpand.expanded Σ.1 [] (tApp t u)).
-  { now eapply PCUICEtaExpand.expanded_tApp. }
+  intros ? ? ? ? ? ? Hgood_t Hgood_u Herase_t Herase Hu Hu' Happ.
   assert (wtu : ∥ Σ;;; [] |- tApp t u : B {0 := u} ∥).
   { clear Hu Hu' Happ. sq.  eapply PCUICValidity.type_App'; eauto. }
-  exists exptu, wtu.
+  exists wtu.
   rewrite compile_pipeline_eq compile_malfunction_pipeline_eq.
-  set (precond _ _ _ _ _ _ _ _ _).
+  set (precond _ _ _ _ _ _ _).
   pose proof (Hgood_tu := app_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
     Hgood t u Hgood_t Hgood_u Herase expt).
   pose proof (compile_malfunction_pipeline_app (guard := guard) _ _ _ _ _ p Hgood_tu Hgood_t Hgood_u Herase expt)
@@ -2589,8 +2549,8 @@ Proof.
     rewrite compile_pipeline_eq compile_malfunction_pipeline_eq /verified_malfunction_pipeline in Hu_copy.
     revert Hu_copy. destruct_compose. intros. cbn in Hu_copy. erewrite verified_named_erasure_pipeline_irrel. exact Hu_copy.
   - assert (Hfun : isFunction v0 = true).
-    { eapply (compile_function Σ h h' t v0 na A B wfΣ expΣ Hax Hheap_refl wt expt Hgood_t Herase_t
-        (precond Σ t (tProd na A B) wfΣ expΣ expt wt Normalisation default_erasure_config) []);
+    { eapply (compile_function Σ h h' t v0 na A B wfΣ Hax Hheap_refl wt Hgood_t Herase_t
+        (precond Σ t (tProd na A B) wfΣ wt Normalisation default_erasure_config) []);
       [ | intros ? ? ? [] | exact H4 ].
       eapply Malfunction_ind_env_empty. exact Hgood_t. }
     congruence.
@@ -2695,11 +2655,10 @@ Lemma interoperability_firstorder_function {funext:Funext} {P:Pointer} {H:Heap} 
   ind_sort Eind = Sort.sType l ->
   ind_sort Eind' = Sort.sType l ->
   forall (wfΣ : PCUICTyping.wf_ext (Σ,univ_decl))
-  (expΣ : PCUICEtaExpand.expanded_global_env Σ)
   (expf : PCUICEtaExpand.expanded Σ [] f)
   (wf : ∥ Σ ;;; [] |- f : tProd na (tInd (mkInd kn ind) []) (tInd (mkInd kn ind') []) ∥)
   (Hgood_f : forall pr, is_good_for_extraction extraction_env_flags_mlf
-    (Transform.transform (verified_erasure_pipeline default_erasure_config) (Σ, f) pr) = true),
+    (Transform.transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, f) pr) = true),
   with_constructor_as_block = true ->
   ind < List.length (snd adt) ->
   ind' < List.length (snd adt) ->
@@ -2707,9 +2666,9 @@ Lemma interoperability_firstorder_function {funext:Funext} {P:Pointer} {H:Heap} 
   lookup_inductive Σ (mkInd kn ind') = Some (mind, Eind') ->
   realize_term _ _ [] []
         global_adt (Arrow (Adt kn ind []) (Adt kn ind' []))
-        (compile_pipeline Σ f wfΣ expΣ expf (_;wf)).
+        (compile_pipeline Σ f wfΣ (_;wf)).
 Proof.
-  intros na0 ? ? ? ? Hind_sort Hind_sort' ? ? ? ? Hgood_f ? ? ? Hlookup Hlookup'. intros. simpl.
+  intros na0 ? ? ? ? Hind_sort Hind_sort' ? ? ? Hgood_f ? ? ? Hlookup Hlookup'. intros. simpl.
   rewrite ReflectEq.eqb_refl. unfold to_realize_term. cbn.
   pose (wfΣ_ext := wfΣ). destruct wfΣ as [wfΣ ?].
   intros t Ht. unfold to_realize_term in *. intros h h' v Heval.
@@ -2784,8 +2743,8 @@ Proof.
     { intros ? ? X. now inversion X. }
   inversion Heval; subst.
   - specialize (Ht _ _ _ H8).
-    unshelve eapply camlValue_to_RocqValue in Ht. 20:eauto. all:eauto; cbn.
-    destruct Ht as [t_coq [? [Ht_typ [Hirred Ht_eval]]]]. specialize (Ht_eval h2).
+    unshelve eapply camlValue_to_RocqValue in Ht. all: try exact Hlookup''. all: eauto; cbn.
+    destruct Ht as [t_coq [Ht_typ [Hirred Ht_eval]]]. specialize (Ht_eval h2).
     eapply isPure_heap in H6; try eapply compile_pure; intros; cbn; eauto. cbn in H6.
     destruct H6 as [[? ? ] ?]. eapply isPure_heap in H11 as [? ?]; eauto.
     2:{ intros ? ? []. }
@@ -2808,18 +2767,18 @@ Proof.
       now destruct ind_finite. }
     pose proof (Hgood_tcoq := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
       Hgood Hax t_coq _ [] [] Ht_typ Hfo_ind
-      (fo_value_of_irred Σ Hax wfΣ_ext expΣ t_coq ltac:(eassumption) _ [] [] Ht_typ Hfo_ind Hirred)).
+      (fo_value_of_irred Σ Hax wfΣ_ext t_coq _ [] [] Ht_typ Hfo_ind Hirred)).
     pose proof (Hgood_app := app_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
       Hgood f t_coq Hgood_f Hgood_tcoq Herase_app expf).
-    eapply (compile_compose Hvrel_refl Hheap_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_f Hgood_tcoq) in H8 as [? [? [? [? ?]]]]; eauto.
+    eapply (compile_compose Hvrel_refl Hheap_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_f Hgood_tcoq) in H8 as [? [w'_tu [? ?]]]; eauto.
     2: { eapply isPure_heap_irr, Ht_eval. try eapply compile_pure; intros; cbn; eauto.
           intros _ _ []. now intros. }
     2: { inversion H4. }
-    assert (v = x3). { unshelve eapply isPure_value_vrel_eq; eauto. }
-    subst. sq. unfold adt. eapply (RocqValue_to_CamlValue' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_app). all:eauto.
+    assert (v = w'_tu). { unshelve eapply isPure_value_vrel_eq; eauto. }
+    subst. sq. unfold adt. eapply (RocqValue_to_CamlValue' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_app). all:eauto.
   - specialize (Ht _ _ _ H7).
-    unshelve eapply camlValue_to_RocqValue in Ht. 20:eauto. all: eauto; cbn.
-    destruct Ht as [t_coq [Hexpand_t [Ht_typ [Hirred Ht_eval]]]]. specialize (Ht_eval h2).
+    unshelve eapply camlValue_to_RocqValue in Ht. all: try exact Hlookup''. all: eauto; cbn.
+    destruct Ht as [t_coq [Ht_typ [Hirred Ht_eval]]]. specialize (Ht_eval h2).
     eapply isPure_heap in H6; try eapply compile_pure; intros; cbn; eauto.
     2:{ inversion H4. }
     destruct H6 as [? ?]. rewrite nth_nth_error in H9.
@@ -2848,16 +2807,16 @@ Proof.
       now destruct ind_finite. }
     pose proof (Hgood_tcoq := fo_value_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
       Hgood Hax t_coq _ [] [] Ht_typ Hfo_ind
-      (fo_value_of_irred Σ Hax wfΣ_ext expΣ t_coq Hexpand_t _ [] [] Ht_typ Hfo_ind Hirred)).
+      (fo_value_of_irred Σ Hax wfΣ_ext t_coq _ [] [] Ht_typ Hfo_ind Hirred)).
     pose proof (Hgood_app := app_good_single (guard := guard) Normalisation univ retro univ_decl kn mind
       Hgood f t_coq Hgood_f Hgood_tcoq Herase_app expf).
-    eapply (compile_compose Hvrel_refl Hheap_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_f Hgood_tcoq) in H7 as [? [? [? [? ?]]]]; eauto.
+    eapply (compile_compose Hvrel_refl Hheap_refl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_f Hgood_tcoq) in H7 as [? [w'_tu [? ?]]]; eauto.
     2: { eapply isPure_heap_irr,  Ht_eval; try eapply compile_pure; intros; cbn; eauto. inversion H9. }
-    assert (v = x1). { unshelve eapply isPure_value_vrel_eq; eauto. }
-    subst. unshelve eapply (RocqValue_to_CamlValue' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_app); try exact H9; eauto.
+    assert (v = w'_tu). { unshelve eapply isPure_value_vrel_eq; eauto. }
+    subst. unshelve eapply (RocqValue_to_CamlValue' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hgood_app); try exact H9; eauto.
   - assert (Hfun : isFunction v0 = true).
-    { eapply (compile_function Σ h h' f v0 na0 _ _ wfΣ_ext expΣ Hax Hheap_refl (sq t0) expf Hgood_f Herase
-        (precond Σ f _ wfΣ_ext expΣ expf (sq t0) Normalisation default_erasure_config) []);
+    { eapply (compile_function Σ h h' f v0 na0 _ _ wfΣ_ext Hax Hheap_refl (sq t0) Hgood_f Herase
+        (precond Σ f _ wfΣ_ext (sq t0) Normalisation default_erasure_config) []);
       [ | intros ? ? ? [] | exact H7 ].
       eapply Malfunction_ind_env_empty. exact Hgood_f. }
     congruence.

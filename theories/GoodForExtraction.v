@@ -312,16 +312,15 @@ Section GoodForExtraction.
   Variable Normalisation : forall Σ0 : global_env_ext, wf_ext Σ0 -> NormalizationIn Σ0.
 
   Lemma pre_erasure_inv (Σ : global_env_ext_map) t
-    (pr : pre (verified_erasure_pipeline default_erasure_config) (Σ, t)) :
-    ∥ wf_ext Σ ∥ /\ (exists T, ∥ Σ ;;; [] |- t : T ∥) /\
-    expanded_global_env Σ.1 /\ expanded Σ.1 [] t.
+    (pr : pre (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t)) :
+    ∥ wf_ext Σ ∥ /\ (exists T, ∥ Σ ;;; [] |- t : T ∥).
   Proof.
-    destruct pr as [[[wf [T ty]]] [[e1 e2] _]].
-    split; [now constructor|]. split; [exists T; now constructor|]. now split.
+    destruct pr as [[[wf [T ty]]] _].
+    split; [now constructor|]. exists T; now constructor.
   Qed.
 
   Lemma post_erasure_wf_glob p :
-    post (verified_erasure_pipeline default_erasure_config) p ->
+    post (verified_lbox_eta_erasure_pipeline default_erasure_config) p ->
     exists efl, @EWellformed.has_cstr_params efl = false /\ @EWellformed.wf_glob efl p.1.
   Proof.
     cbn. intros [H _]. eexists; split; [|exact H]. reflexivity.
@@ -330,15 +329,15 @@ Section GoodForExtraction.
   (** The environment of every erased program passes the environment checks. *)
   Lemma erased_env_good (Σ : global_env_ext_map) t
     (Hind : all_inductive Σ.1) (Hgood : pcuic_good_for_extraction Σ.1)
-    (pr : pre (verified_erasure_pipeline default_erasure_config) (Σ, t)) :
-    is_good_env extraction_env_flags_mlf (transform (verified_erasure_pipeline default_erasure_config) (Σ, t) pr).1 = true.
+    (pr : pre (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t)) :
+    is_good_env extraction_env_flags_mlf (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr).1 = true.
   Proof.
-    destruct (pre_erasure_inv _ _ pr) as [[HΣ] [[T typing] [expΣ expt]]].
-    destruct (post_erasure_wf_glob _ (correctness (verified_erasure_pipeline default_erasure_config) (Σ, t) pr))
+    destruct (pre_erasure_inv _ _ pr) as [[HΣ] [T typing]].
+    destruct (post_erasure_wf_glob _ (correctness (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, t) pr))
       as [efl [Hfl Hwf]].
     apply (erased_env_core Σ.1 _ Hfl Hwf Hind Hgood).
     intros kn d Hl.
-    exact (verified_erasure_pipeline_lookup_env_in_gen (guard := guard) Σ t T HΣ expΣ expt typing
+    exact (verified_erasure_pipeline_lookup_env_in_gen (guard := guard) Σ t HΣ
       Normalisation default_erasure_config pr kn d (has_rel := eq_refl) (has_box := eq_refl) Hl).
   Qed.
 
@@ -350,10 +349,10 @@ Section GoodForExtraction.
     (fo : firstorder_ind Σ (firstorder_env Σ) i)
     (Hval : firstorder_value Σ [] v) :
     forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
   Proof.
     intros pr.
-    destruct (pre_erasure_inv _ _ pr) as [[HΣ] [_ [expΣ expv]]].
+    destruct (pre_erasure_inv _ _ pr) as [[HΣ] _].
     assert (Heval : ∥ PCUICWcbvEval.eval Σ v v ∥).
     { destruct typing as [typing']. sq.
       eapply PCUICValidity.validity in typing' as Hv.
@@ -364,9 +363,9 @@ Section GoodForExtraction.
       - instantiate (1 := mdecl). destruct HΣ.
         unshelve eapply declared_inductive_to_gen in HA; eauto.
       - intros [t' ht]. eapply PCUICNormalization.firstorder_value_irred; eauto. }
-    pose proof (verified_erasure_pipeline_firstorder_evalue_block_gen (guard := guard) Σ HΣ expΣ v expv axfree
+    pose proof (verified_erasure_pipeline_firstorder_evalue_block_gen (guard := guard) Σ HΣ v axfree
       v i u args Normalisation typing fo Heval default_erasure_config pr) as Hfo.
-    rewrite (v_t_spec_gen (guard := guard) Σ HΣ expΣ v expv axfree
+    rewrite (v_t_spec_gen (guard := guard) Σ HΣ v axfree
       v i u args Normalisation typing fo Heval default_erasure_config pr) in Hfo.
     apply fo_good_core; [|exact Hfo].
     now apply erased_env_good.
@@ -376,12 +375,12 @@ Section GoodForExtraction.
   Lemma app_good (Σ : global_env_ext_map)
     (Hind : all_inductive Σ.1) (Hgood : pcuic_good_for_extraction Σ.1) f u
     (Hgood_f : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, f) pr) = true)
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, f) pr) = true)
     (Hgood_u : forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true)
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true)
     (Hner : ∥ Extract.nisErasable Σ [] (tApp f u) ∥) (Hexp : expanded Σ.1 [] f) :
     forall pr, is_good_for_extraction extraction_env_flags_mlf
-      (transform (verified_erasure_pipeline default_erasure_config) (Σ, tApp f u) pr) = true.
+      (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, tApp f u) pr) = true.
   Proof.
     intros pr.
     destruct (erasure_pipeline_extends_app (guard := guard) Σ f u pr default_erasure_config Hner Hexp)
@@ -405,19 +404,19 @@ Section GoodForExtraction.
       (fo : firstorder_ind Σ (firstorder_env Σ) i)
       (Hval : firstorder_value Σ [] v) :
       forall pr, is_good_for_extraction extraction_env_flags_mlf
-        (transform (verified_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
+        (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, v) pr) = true.
     Proof.
       exact (fo_value_good Σ (single_ind_all_inductive univ kn mind retro) Hgood axfree v i u args typing fo Hval).
     Qed.
 
     Lemma app_good_single (Hgood : pcuic_good_for_extraction Σ0) f u
       (Hgood_f : forall pr, is_good_for_extraction extraction_env_flags_mlf
-        (transform (verified_erasure_pipeline default_erasure_config) (Σ, f) pr) = true)
+        (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, f) pr) = true)
       (Hgood_u : forall pr, is_good_for_extraction extraction_env_flags_mlf
-        (transform (verified_erasure_pipeline default_erasure_config) (Σ, u) pr) = true)
+        (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, u) pr) = true)
       (Hner : ∥ Extract.nisErasable Σ [] (tApp f u) ∥) (Hexp : expanded Σ.1 [] f) :
       forall pr, is_good_for_extraction extraction_env_flags_mlf
-        (transform (verified_erasure_pipeline default_erasure_config) (Σ, tApp f u) pr) = true.
+        (transform (verified_lbox_eta_erasure_pipeline default_erasure_config) (Σ, tApp f u) pr) = true.
     Proof.
       exact (app_good Σ (single_ind_all_inductive univ kn mind retro) Hgood f u Hgood_f Hgood_u Hner Hexp).
     Qed.
