@@ -68,7 +68,6 @@ plugin/plugin/extraction
 plugin/Makefile.conf
 plugin/g_verified_extraction.ml
 plugin/*.mlf
-plugin/tests/*.mlf
 plugin/META
 plugin/plugin-bootstrap/META
 plugin/plugin-bootstrap/Makefile.rocq

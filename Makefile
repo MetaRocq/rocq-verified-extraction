@@ -44,8 +44,9 @@ plugin: rocq plugin/plugin/Makefile.rocq extraction_plugin extraction_ocaml_ffi
 	cd plugin/plugin && ./clean_extraction.sh
 	+make -C plugin/plugin
 
-test: 
-	cd plugin/tests && make 
+# Runs the examples against the installed plugins: run `make install` first.
+test:
+	$(MAKE) -C examples
 
 Makefile.rocq: _RocqProject
 	rocq makefile -f _RocqProject -o Makefile.rocq
@@ -56,7 +57,7 @@ plugin/plugin-bootstrap/Makefile.rocq: plugin/plugin-bootstrap/_RocqProject
 bootstrap: rocq plugin extraction_plugin extraction_ocaml_ffi
 	+make -C plugin/plugin-bootstrap -j 1
 
-.PHONY: extraction_plugin extraction_ocaml_ffi
+.PHONY: extraction_plugin extraction_ocaml_ffi test
 
 html:
 	rocq doc --multi-index -toc -utf8 -html \

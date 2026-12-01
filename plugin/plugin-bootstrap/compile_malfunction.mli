@@ -7,21 +7,23 @@ type z = Z0  | Zpos of positive | Zneg of positive
 type tree = Leaf  | Node of z * tree * (modpath * t) * tree
 type t_ = { this : tree ; is_ok : Obj.t (* not supported *) ;  }
 type dearging_config = { overridden_masks : (modpath * t) -> (bool  list)  option ; do_trim_const_masks : bool ; do_trim_ctor_masks : bool ;  }
-type unsafe_passes = { cofix_to_lazy : bool;
-    reorder_constructors : bool;
-    unboxing : bool;
+(* Must match the field order of MetaRocq's [Erasure.unsafe_passes] record:
+   the value is passed to code produced by verified extraction. *)
+type unsafe_passes = { unboxing : bool;
     inductives_extraction : bool;
     betared : bool }
 type inductive = { inductive_mind : (modpath * t); inductive_ind : nat }
 type inductive_mapping = inductive * (t * nat list)
 type inductives_mapping = inductive_mapping list
 type extracted_inductive = { cstrs : (modpath * t) list; elim : (modpath * t) }
+(* MetaRocq's [EProgram.extract_inductives]: keyed by the kername of the mutual block *)
+type extract_inductives = ((modpath * t) * extracted_inductive list) list
 type erasure_configuration = { enable_unsafe : unsafe_passes ; 
    enable_typed_erasure : bool ; 
    dearging_config : dearging_config ; 
    inlining : bool;
    inlined_constants : t_;
-   extracted_inductives: (inductive * extracted_inductive) list }
+   extracted_inductives: extract_inductives }
 type 'id prim_def = Global of 'id * 'id | Primitive of t * nat | Erased 
 type malfunction_pipeline_config = { erasure_config : erasure_configuration ; 
     reorder_cstrs : inductives_mapping; 
@@ -30,4 +32,4 @@ type malfunction_pipeline_config = { erasure_config : erasure_configuration ;
 type program_type = Standalone | Shared_lib of t * t
 
 val compile_malfunction_gen : malfunction_pipeline_config -> program_type -> 
-    TemplateProgram.template_program -> t list * t
+    TemplateProgram.template_program -> unit (* erased proof of the pipeline's precondition *) -> t list * t

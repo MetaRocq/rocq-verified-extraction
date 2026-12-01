@@ -6,7 +6,7 @@ From Malfunction Require Import Mcase.
 From MetaRocq.Utils Require Import ReflectEq bytestring MRList.
 From MetaRocq Require Import EWcbvEvalNamed.
 
-From Malfunction Require Import Compile SemanticsSpec utils_array.
+From Malfunction Require Import Compile SemanticsSpec utils_array Supported.
 
 From Equations Require Import Equations.
 
@@ -394,7 +394,7 @@ Lemma add_self_lookup `{Heap} Σ recs (na : Malfunction.Ident.t) locals locals' 
   nms = (map fst recs) ->
   bodies = (RFunc_build (map snd recs)) ->
   NoDup nms ->
-  forallb (fun b => EAst.isLambda b.2) mfix ->
+  forallb (fun b => EAst.isLambda b.2 || EAstUtils.isLazy b.2) mfix ->
   Malfunction.Ident.Map.find (na) (add_self nms bodies locals) =
     match lookup (add_multiple (List.rev (map fst mfix)) (fix_env mfix locals') locals') na with
     | Some v => compile_value Σ v
@@ -426,7 +426,7 @@ Proof.
       destruct x, y; cbn in *. destruct H; subst. reflexivity.
     - unfold RFunc_build. clear - Hall Hlam. induction Hall; cbn in *; f_equal; rtoProp; eauto.
       destruct x, y; cbn in *; rtoProp. destruct H. subst.
-      destruct t2; cbn in *; eauto. simp compile. now destruct_Mlambda_merge.
+      destruct t2; cbn in *; try congruence; eauto; simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity].
     - eauto.
   + pose proof (find_none _ _ E). cbn in *.
     rewrite <- Hlocals. clear E.
@@ -462,20 +462,6 @@ Proof.
 Qed.
 
 Opaque Malfunction.Int63.wB PArray.max_length.
-
-Axiom unsupported_strings : forall `{Heap} Σ Σ' Γ Γ_ h a p', 
-  EWcbvEval.eval_primitive (EWcbvEvalNamed.eval Σ Γ) (Primitive.primString; EPrimitive.primStringModel a) p' ->
-  eval Σ' Γ_ h (compile Σ (EAst.tPrim (Primitive.primString; EPrimitive.primStringModel a))) h (to_primitive p').
-
-Axiom unsupported_arrays : forall `{Heap} Σ Σ' Γ Γ_ h a p', 
-  EWcbvEval.eval_primitive (EWcbvEvalNamed.eval Σ Γ) (Primitive.primArray; EPrimitive.primArrayModel a) p' ->
-  eval Σ' Γ_ h (compile Σ (EAst.tPrim (Primitive.primArray; EPrimitive.primArrayModel a))) h (to_primitive p').
-
-Axiom unsupported_lazy : forall `{Heap} Σ Σ' Γ Γ_ h t , 
-  eval Σ' Γ_ h (Malfunction.Mlazy (compile Σ t)) h (compile_value Σ (vLazy t Γ)).
-
-Axiom unsupported_force : forall `{Heap} Σ Σ' Γ_ h t v, 
-  eval Σ' Γ_ h (Malfunction.Mforce (compile Σ t)) h (compile_value Σ v).
 
 (* We disable primitive arrays and fix/cofix for correctness. *)
 Definition extraction_env_flags_mlf := 
@@ -514,13 +500,17 @@ Lemma compile_correct `{Heap} Σ Σ' s t Γ Γ' :
   (forall i mb ob, EGlobalEnv.lookup_inductive Σ i = Some (mb, ob) -> #|ob.(EAst.ind_ctors)| < Z.to_nat Malfunction.Int63.wB /\ forall n b, nth_error ob.(EAst.ind_ctors) n = Some b -> b.(EAst.cstr_nargs) < int_to_nat PArray.max_length) ->
   (forall na, Malfunction.Ident.Map.find na Γ' =  match lookup Γ na with Some v => compile_value Σ v | _ => fail "notfound" end) ->
    malfunction_env_prop Σ Σ' -> 
+   supported_env Σ -> supported_ctx Γ -> supported s ->
    EWcbvEvalNamed.eval Σ Γ s t ->
    forall h, SemanticsSpec.eval Σ' Γ' h (compile Σ s) h (compile_value Σ t).
 Proof.
   rename H into HP; rename H0 into HH. 
-  intros Hextr HΓ HΣ Heval h.
+  intros Hextr HΓ HΣ HsΣ HsΓ Hs Heval h.
   revert Γ' HΓ.
-  induction Heval; intros Γ_ HΓ; simp compile; try rewrite <- !compile_equation_1.
+  revert HsΓ Hs.
+  induction Heval; intros HsΓ Hs Γ_ HΓ; simp compile; try rewrite <- !compile_equation_1;
+    cbn [supported] in Hs.
+  all: try now discriminate Hs.
   - (* variables *)
     specialize (HΓ na).
     unfold EWcbvEvalNamed.lookup, lookup in *.
@@ -549,6 +539,12 @@ Proof.
   (*     * reflexivity. *)
   (*     * econstructor. *)
   - (* beta *)
+    destruct (andb_andI Hs) as [Hsf1 Hsa].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval1 HsΓ Hsf1) as Hsclos; cbn in Hsclos.
+    destruct (andb_andI Hsclos) as [Hsb HsΓ'].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval2 HsΓ Hsa) as Hsa'.
+    specialize (IHHeval1 HsΓ Hsf1). specialize (IHHeval2 HsΓ Hsa).
+    specialize (IHHeval3 (supported_ctx_add _ _ _ Hsa' HsΓ') Hsb).
     destruct (Mapply_u_spec (compile Σ f1) (compile Σ a)) as [(fn & arg & E & ->) | (E & ->) ].
     + destruct f1; simp compile; intros [? [=]].
       * eapply Mlambda_merge_not_Mapply; eassumption.
@@ -619,6 +615,10 @@ Proof.
     rewrite lookup_map.
     now destruct lookup.
   - (* let *)
+    destruct (andb_andI Hs) as [Hsb0 Hsb1].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval1 HsΓ Hsb0) as Hsb0'.
+    specialize (IHHeval1 HsΓ Hsb0).
+    specialize (IHHeval2 (supported_ctx_add _ _ _ Hsb0' HsΓ) Hsb1).
     cbn. econstructor.
     + now eapply IHHeval1.
     + econstructor. eapply IHHeval2.
@@ -632,6 +632,11 @@ Proof.
         -- congruence.
         -- rewrite <- HΓ. reflexivity.
   - (* case *)
+    destruct (andb_andI Hs) as [Hsd Hsbrs].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval1 HsΓ Hsd) as Hsargs; cbn in Hsargs.
+    specialize (IHHeval1 HsΓ Hsd).
+    specialize (IHHeval2 (supported_ctx_add_multiple _ _ _ HsΓ Hsargs)
+                  (nth_error_forallb (p := fun br : list BasicAst.name * EAst.term => supported br.2) e1 Hsbrs)).
     destruct brs.
     { destruct c; invs e1. }
     simp compile. set (p :: brs) as brs' in *. clearbody brs'. clear p brs. rename brs' into brs.
@@ -691,6 +696,14 @@ Proof.
           unfold Kernames.ident, Malfunction.Ident.t in *.
           destruct (eqb_spec na a); eauto.
    - (* recursion *)
+    destruct (andb_andI Hs) as [Hsf5 Hsa].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval1 HsΓ Hsf5) as Hsclos; cbn in Hsclos.
+    destruct (andb_andI Hsclos) as [Hsmfix HsΓ'].
+    pose proof (eval_supported _ _ _ _ HsΣ Heval3 HsΓ Hsa) as Hsa'.
+    pose proof (nth_error_forallb (p := fun d : Kernames.ident * EAst.term => supported d.2) e0 Hsmfix) as Hsfn; cbn in Hsfn.
+    specialize (IHHeval1 HsΓ Hsf5). specialize (IHHeval3 HsΓ Hsa).
+    specialize (IHHeval2 (supported_ctx_add _ _ _ Hsa'
+                            (supported_ctx_add_multiple _ _ _ HsΓ' (supported_fix_env _ _ Hsmfix HsΓ'))) Hsfn).
     cbn.
     cbn - [compile_value] in *. subst.
     destruct (Mapply_u_spec (compile Σ f5) (compile Σ a)) as [(fn_ & arg & E & ->) | (E & ->) ].
@@ -723,8 +736,8 @@ Proof.
               2:{ intros. rewrite lookup_map. now destruct lookup. }
               2:{ unfold RFunc_build. rewrite !map_map. eapply map_ext_in. intros [] ?; cbn.
                   eapply forallb_forall in Hbodies; eauto. cbn in *.
-                  destruct t; cbn in *; try congruence.
-                  simp compile. now destruct_Mlambda_merge. }
+                  destruct t; cbn in *; try congruence;
+                  simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity]. }
                   clear.
               ** induction mfix; cbn; econstructor; eauto. destruct a; cbn. tauto.
               ** cbn. clear - n. 
@@ -748,8 +761,8 @@ Proof.
               2:{ intros. rewrite lookup_map. now destruct lookup. }
               2:{ unfold RFunc_build. rewrite !map_map. eapply map_ext_in. intros [] ?; cbn.
                   eapply forallb_forall in Hbodies; eauto. cbn in *.
-                  destruct t; cbn in *; try congruence.
-                  simp compile. now destruct_Mlambda_merge. }
+                  destruct t; cbn in *; try congruence;
+                  simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity]. }
                   clear.
               ** induction mfix; cbn; econstructor; eauto. destruct a; cbn. tauto.
               ** cbn. clear - n. 
@@ -759,28 +772,6 @@ Proof.
     destruct ((MRList.nth_error_Some' mfix (idx))) as [_ Hnth].
     forward Hnth.
     assert (Datatypes.length mfix > 0) by lia.  1: lia.
-    assert ({ l | Forall2 (fun d '(x, y, b) => d.(EAst.dname) = BasicAst.nNamed x /\ d.(EAst.dbody) = EAst.tLambda y b) mfix l /\
-                  NoDup (map (fun x => fst (fst x)) l) }) as [l [Hl Hnodup]].
-    {
-     unfold is_true in Hbodies.
-     rewrite forallb_forall, <- Forall_forall in Hbodies.
-     clear - Hbodies n f6. eapply All_Forall.Forall2_All2 in f6. eapply All_Forall.Forall_All in Hbodies.
-     induction f6.
-     - exists []; repeat econstructor.
-     - inversion Hbodies; subst. destruct IHf6 as [l_ Hl]; eauto. now inversion n; subst.
-       destruct Hl. destruct x; cbn in *. destruct dbody; cbn in *; try congruence.
-       eexists ((_, _, _) :: l_); cbn. repeat econstructor; eauto. cbn.
-       intros (? & ? & ?) % in_map_iff. subst. inversion n; subst. eapply H5.
-       eapply All_Forall.Forall2_All2 in H.
-       eapply In_nth_error in H3 as [n_ Hn].
-       eapply All2_nth_error_Some_right in H; eauto.
-       destruct H as (? & ? & ?).
-       destruct x, p, y; cbn in *; subst.
-       eapply All_Forall.All2_nth_error_Some in f6; eauto.
-       destruct f6 as (? & ? & ?). cbn in *.
-       inversion e1; subst. destruct x0; cbn in *; subst. inversion H4; subst.
-       eapply nth_error_In; eauto.
-    }
     cbn -[compile_value]. 
     rewrite map_InP_spec.
     econstructor. econstructor. eapply eval_Mvar.
@@ -807,13 +798,14 @@ Proof.
       destruct x; cbn in *; subst. reflexivity.
     + clear - f6 Hbodies. induction f6; cbn; f_equal. 
       * destruct x; cbn in *. rtoProp. subst.
-        destruct dbody; cbn in *; eauto.
-        simp compile. now destruct_Mlambda_merge.
+        destruct dbody; cbn in *; try congruence; eauto;
+        simp compile; cbn; first [now destruct_Mlambda_merge | reflexivity].
       * rewrite IHf6. 2: cbn in *; rtoProp; tauto.
         reflexivity.
   - (* global *)
     econstructor. eapply HΣ; eauto.
   - (* constructor application *)
+    pose proof (All2_over_supported a IHa HsΓ Hs) as IHa'. clear IHa. rename IHa' into IHa.
     cbn. destruct args; simp compile;
     unfold lookup_constructor_args, EGlobalEnv.lookup_constructor in *;
       destruct (EGlobalEnv.lookup_inductive) as [ [] | ] eqn:Elo; cbn -[EGlobalEnv.lookup_inductive] in *; try congruence;
@@ -837,7 +829,7 @@ Proof.
           assert (EAst.cstr_nargs cdecl < int_to_nat PArray.max_length). {  destruct nth_error eqn:E; try congruence.
           invs e. specialize (He2 _ _ E). cbn. abs_max_length; lia. }
           cbn in *. abs_max_length; lia. }      
-      induction a.
+      clear Hs. induction a.
       * econstructor.
       * cbn. econstructor.
         -- eapply a0; eauto.
@@ -854,9 +846,7 @@ Proof.
     destruct nth_error eqn:E; try congruence.
     eapply nth_error_Some_length in E. lia.
   - destruct p as [? []]. 1-2:inversion ev; subst; simp compile; econstructor.
-    cbn. now eapply unsupported_strings. now eapply unsupported_arrays.
-  - now eapply unsupported_lazy.
-  - now eapply unsupported_force.
+    all: discriminate Hs.
 Qed.
 Print Assumptions compile_correct.
 

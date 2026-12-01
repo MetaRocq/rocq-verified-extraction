@@ -34,7 +34,8 @@ let pr_char_list l =
   we use Obj.t surgery to transform the value.
 
   This involves the transformation of universes sets, constraints sets and the representation
-  of universe values.
+  of universe values, wherever they occur: sorts, universe instances (of constants, inductives,
+  constructors and case predicates), primitive arrays and universe constraints.
   *)
 
 module FixProgram = struct
@@ -50,35 +51,47 @@ module FixProgram = struct
     Obj.set_field block 1 proof_obj;
     block
 
-  let fix_universe u =
-    let open Universe in
+  (* [Universe.t] is the record [{ t_set : LevelExprSet.t; t_ne : _ }] (with a proof
+     field) around [LevelExprSet.t = { this : list LevelExpr.t; is_ok : _ }].
+     OCaml extraction unboxes both records, while verified extraction keeps both
+     proof fields. *)
+  let fix_universe (u : Universe.t) : Universe.t =
+    Obj.magic (fix_set (fix_set u))
+
+  (* Universe instances are lists of universes (not levels) since MetaRocq#704. *)
+  let fix_instance (u : Instance.t) : Instance.t =
+    List.map fix_universe u
+
+  let fix_sort (s : Sort.t) : Sort.t =
     let open Universes0.Sort in
-    let proof_obj = Obj.magic 1 in
-    let fix_ues ues : Obj.t =
-      let block = Obj.new_block 0 2 in
-      Obj.set_field block 0 (Obj.magic ues);
-      Obj.set_field block 1 proof_obj;
-      block
-    in
-    let fix_neues neues : Obj.t =
-      let ues = fix_ues neues in
-      let block = Obj.new_block 0 2 in
-      Obj.set_field block 0 ues;
-      Obj.set_field block 1 proof_obj;
-      block
-    in
-    match u with
+    match s with
     | Coq_sProp -> Coq_sProp
     | Coq_sSProp -> Coq_sSProp
-    | Coq_sType neues -> Coq_sType (Obj.magic (fix_neues neues))
+    | Coq_sType u -> Coq_sType (fix_universe u)
+
+  (* Constraints relate universes (not levels) since MetaRocq#704. *)
+  let fix_constraint (((l, d), r) : UnivConstraint.t) : UnivConstraint.t =
+    ((fix_universe l, d), fix_universe r)
+
+  let rec fix_constraint_tree (t : UnivConstraintSet.Raw.tree) : UnivConstraintSet.Raw.tree =
+    let open UnivConstraintSet.Raw in
+    match t with
+    | Leaf -> Leaf
+    | Node (h, l, c, r) -> Node (h, fix_constraint_tree l, fix_constraint c, fix_constraint_tree r)
+
+  let fix_constraint_set (cstrs : UnivConstraintSet.t) : UnivConstraintSet.t =
+    Obj.magic (fix_set (fix_constraint_tree cstrs))
 
   let fix_term (p : Ast0.term) : Ast0.term =
     let open List in
     let rec aux p =
     match p with
-    | Coq_tRel _ | Coq_tVar _ | Coq_tInd _ | Coq_tConst _ | Coq_tConstruct _ -> p
+    | Coq_tRel _ | Coq_tVar _ -> p
+    | Coq_tConst (kn, u) -> Coq_tConst (kn, fix_instance u)
+    | Coq_tInd (ind, u) -> Coq_tInd (ind, fix_instance u)
+    | Coq_tConstruct (ind, k, u) -> Coq_tConstruct (ind, k, fix_instance u)
     | Coq_tEvar (k, l) -> Coq_tEvar (k, map aux l)
-    | Coq_tSort u -> Coq_tSort (fix_universe u)
+    | Coq_tSort s -> Coq_tSort (fix_sort s)
     | Coq_tCast (t, k, t') -> Coq_tCast (aux t, k, aux t')
     | Coq_tProd (na, t, t') -> Coq_tProd (na, aux t, aux t')
     | Coq_tLambda (na, t, t') -> Coq_tLambda (na, aux t, aux t')
@@ -90,9 +103,10 @@ module FixProgram = struct
     | Coq_tCoFix (mfix, i) -> Coq_tCoFix (map aux_def mfix, i)
     | Coq_tInt i -> Coq_tInt i
     | Coq_tFloat f -> Coq_tFloat f
-    | Coq_tArray (u, v, def, ty) -> Coq_tArray (u, map aux v, aux def, aux ty)
+    | Coq_tString s -> Coq_tString s
+    | Coq_tArray (u, v, def, ty) -> Coq_tArray (fix_universe u, map aux v, aux def, aux ty)
     and aux_pred { puinst = puinst; pparams = pparams; pcontext = pcontext; preturn = preturn } =
-      { puinst; pparams = map aux pparams; pcontext; preturn = aux preturn }
+      { puinst = fix_instance puinst; pparams = map aux pparams; pcontext; preturn = aux preturn }
     and aux_branch { bcontext = bcontext; bbody = bbody } =
       { bcontext; bbody = aux bbody }
     and aux_def { dname = dname; dtype = dtype; dbody = dbody; rarg = rarg } =
@@ -113,10 +127,10 @@ module FixProgram = struct
 
   let fix_universes_decl = function
     | Monomorphic_ctx -> Monomorphic_ctx
-    | Polymorphic_ctx (names, set) -> Polymorphic_ctx (names, Obj.magic (fix_set set))
+    | Polymorphic_ctx (names, cstrs) -> Polymorphic_ctx (names, fix_constraint_set cstrs)
 
   let fix_universes (levels, cstrs) =
-    (Obj.magic (fix_set levels), Obj.magic (fix_set cstrs))
+    (Obj.magic (fix_set levels), fix_constraint_set cstrs)
 
   let fix_declarations decls =
     let open Ast0.Env in
@@ -130,7 +144,7 @@ module FixProgram = struct
       { proj_name; proj_relevance; proj_type = fix_term proj_type }
     in
     let fix_ind_body {ind_name; ind_indices; ind_sort; ind_type; ind_kelim; ind_ctors; ind_projs; ind_relevance} =
-      {ind_name; ind_indices = fix_rel_context ind_indices; ind_sort = fix_universe ind_sort;
+      {ind_name; ind_indices = fix_rel_context ind_indices; ind_sort = fix_sort ind_sort;
       ind_type = fix_term ind_type; ind_kelim;
       ind_ctors = List.map fix_constructor ind_ctors;
       ind_projs = List.map fix_projection ind_projs;
@@ -245,17 +259,15 @@ let interp_inlining knset =
   Obj.magic (FixProgram.fix_set knset)
 
 let interp_unsafe uns =
-  { Compile_malfunction.cofix_to_lazy = uns.cofix_to_lazy;
-    reorder_constructors = true;
-    unboxing = uns.unboxing;
+  (* cofix-to-lazy is now part of MetaRocq's verified pipeline: the flag is ignored *)
+  { Compile_malfunction.unboxing = uns.unboxing;
     betared = uns.betared;
     inductives_extraction = uns.inductives_extraction }
 
-let interp_extracted_inductive (i, x) =
-  (interp_inductive i, Obj.magic x)
-
-let interp_extracted_inductives extr : (Compile_malfunction.inductive * Compile_malfunction.extracted_inductive) list =
-  List.map interp_extracted_inductive extr
+(* Same representation of kernames and [extract_inductive] records in Template's OCaml code
+   and malfunction *)
+let interp_extracted_inductives (extr : extract_inductives) : Compile_malfunction.extract_inductives =
+  Obj.magic extr
 
 let interp_pipeline_config c : Compile_malfunction.malfunction_pipeline_config =
   let { erasure_config = erasure_config; reorder_constructors = inductives_mapping; prims = prims } = c in
@@ -295,7 +307,9 @@ let compile_malfunction conf pt p =
   let conf = interp_pipeline_config conf in
   let p = FixProgram.fix_quoted_program p in
   let pt = interp_program_type pt in
-  let names, code = Compile_malfunction.compile_malfunction_gen conf pt p in
+  (* The last argument is the erased proof that [p] satisfies the precondition
+     of the pipeline (well-typedness): it holds as the kernel checked [p]. *)
+  let names, code = Compile_malfunction.compile_malfunction_gen conf pt p () in
   (List.map Caml_bytestring.caml_string_of_bytestring names,
   Caml_bytestring.caml_string_of_bytestring code)
 

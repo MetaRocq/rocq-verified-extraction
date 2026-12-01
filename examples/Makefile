@@ -1,9 +1,10 @@
+# Not run: compcert needs CompCert and algebra-tactics-ring-bench needs mathcomp.
 all:
-	make -C prim-integers
-	make -C multiple
-	# Requires compcert make -C compcert
-	make -C arity_function
-	make -C simple
-	make -C fail-big
-  # Requires mathcomp
-	# make -C algebra-tactics-ring-bench
+	$(MAKE) -C prim-integers
+	$(MAKE) -C multiple
+	$(MAKE) -C arity_function
+	$(MAKE) -C extract-zarith
+	$(MAKE) -C simple
+	$(MAKE) -C fail-big
+
+.PHONY: all
