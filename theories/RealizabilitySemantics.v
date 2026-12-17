@@ -169,7 +169,7 @@ Section Realizability.
 End Realizability.
 
 
-  Definition empty_heap : CanonicalHeap.(heapGen) (@SemanticsSpec.value CanonicalPointer) :=
+  Definition empty_heap lit : (CanonicalHeap lit).(heapGen) (@SemanticsSpec.value CanonicalPointer) :=
     (int_of_nat 0 , fun _ => []).
 
   Lemma lookup_inductive_env Σ kn Emind Eind ind :
@@ -356,7 +356,7 @@ Qed.
     | Mapply (x, args) => isPure x && forallb isPure args
     | Mlet (binds, x) => forallb isPure_binding binds && isPure x
     | Mnum x => true
-    | Mstring x => false (* strings are interpreted using vectors *)
+    | Mstring x => false (* a string literal evaluates to a pointer to a byte vector *)
     | Mglobal id => true
     | Mswitch (x, sels) => isPure x && forallb (fun '(_, x) => isPure x) sels
     | Mnumop1 (op, num, x) => isPure x
@@ -577,6 +577,7 @@ Class CompatibleHeap {P P' : Pointer} {H : CompatiblePtr P P'}
     update_sim : forall h ih ptr ptr' h' (v:list (@value P)) v', 
       R_heap h ih -> update h ptr v h' -> R_ptr ptr ptr' -> Forall2 vrel v v' ->
       {ih' & update ih ptr' v' ih' /\ R_heap h' ih'};
+    strlit_compat : forall s, R_ptr (@strlit _ HP s) (@strlit _ HP' s);
     deref_compat : forall h ih ptr ptr' vals vals', 
       R_heap h ih -> deref h ptr vals -> deref ih ptr' vals' -> 
       R_ptr ptr ptr' -> Forall2 vrel vals vals';
@@ -745,9 +746,7 @@ Proof.
   (* eval_num_float *)
   - inversion 1; subst. split; eauto; econstructor. 
   (* eval_string *)
-  - inversion 1; subst. eapply fresh_compat in H5 as [? ?]; eauto.
-    eapply update_compat in H7; eauto. split; try econstructor; eauto.
-    apply Forall2_init; eauto; econstructor.
+  - inversion 1; subst. split; eauto. econstructor. apply strlit_compat.
   (* eval_numop1 *)
   - inversion 1; subst.
     eapply IHHeval in H6 as [? ?]; eauto. split; eauto. destruct op;
@@ -958,10 +957,8 @@ Lemma eval_sim {P : Pointer} {H : CompatiblePtr P P}
   (* eval_num_float *)
   - sq. do 2 eexists; repeat split; eauto; econstructor.
   (* eval_string *)
-  - sq. eapply fresh_sim in H0 as [ih' [iptr [? [? ?]]]]; eauto. 
-    eapply update_sim with (v':=str) in H1 as [ih'' [? ?]]; eauto.
-    + exists ih''. exists (Vec (Bytevec, iptr)). repeat split; try econstructor; eauto. 
-    + eapply Forall2_init; intros; econstructor. 
+  - sq. exists ih. exists (Vec (Bytevec, strlit s)). repeat split; try econstructor; eauto.
+    apply strlit_compat.
   (* eval_numop1 *)
   - specialize (IHHeval _ _ Hloc Hheap) as [[ih1 [iv1 [? [Hheap1 ?]]]]]. sq.
     do 2 eexists; repeat split; eauto; [ econstructor 25 ; eauto |]. 

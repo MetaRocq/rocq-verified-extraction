@@ -664,8 +664,10 @@ End compile_malfunction_pipeline.
 
 Arguments compile_malfunction_pipeline {_ _ _ _ _ _ _} _ {_}.
 
-Local Existing Instance CanonicalHeap.
 Local Existing Instance CanonicalPointer.
+(* The executable pipeline needs a heap only to state [compile_to_malfunction]'s
+   [obseq], which does not mention string literals; any literal table does. *)
+Local Instance pipeline_heap : @Heap CanonicalPointer := CanonicalHeap (fun _ => Uint63.of_Z 0).
 
 (* This also optionally runs typed erasure and/or the cofix to fix translation.
    Executable path (plugin / [Eval lazy]): it uses [fake_guard_impl]

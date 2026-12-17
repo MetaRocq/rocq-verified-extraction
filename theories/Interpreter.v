@@ -13,14 +13,18 @@ Class Heap `{Pointer} := {
   heapGen : forall (value : Type), Type;
   fresh : forall {value : Type}, heapGen value -> pointer * heapGen value;
   deref : forall {value : Type}, heapGen value -> pointer -> array value;
-  update : forall {value : Type}, heapGen value -> pointer -> array value -> heapGen value
+  update : forall {value : Type}, heapGen value -> pointer -> array value -> heapGen value;
+  (* address of the static constant for a string literal, see SemanticsSpec.strlit *)
+  strlit : string -> pointer
 }.
 
-Definition CanonicalHeap : @Heap CanonicalPointer :=
+(** [lit]: the literal table, as in [SemanticsSpec.CanonicalHeap]. *)
+Definition CanonicalHeap (lit : string -> int) : @Heap CanonicalPointer :=
 {| heapGen := fun value => (int * (int -> array value))%type;
    fresh :=  fun _ '(max_ptr , h) => let ptr := Int63.add max_ptr (int_of_nat 1) : @pointer CanonicalPointer in (ptr ,(ptr, h));
    deref :=  fun _ '(_,h) ptr => h ptr;
-   update := fun _ '(max_ptr , h) ptr arr => (max_ptr , fun ptr' => if Int63.eqb ptr ptr' then arr else h ptr') |}.
+   update := fun _ '(max_ptr , h) ptr arr => (max_ptr , fun ptr' => if Int63.eqb ptr ptr' then arr else h ptr');
+   strlit := lit |}.
 
 Definition heap `{Heap} := heapGen value.
 
@@ -86,11 +90,7 @@ Fixpoint interpret `{Pointer} `{Heap} (h : heap)
   | Mnum (numconst_Bigint n) => (h , value_Int (Bigint, n))
   | Mnum (numconst_Float64 f) => (h, Float f)
 
-  | Mstring s =>
-    let (ptr,h') := fresh h in
-    let str := Array_init (Int63.of_Z (Z.of_nat (String.length s)))
-                      (fun i => value_Int (Int, (Z.of_nat (Byte.to_nat (option_def (Ascii.byte_of_ascii Ascii.Space) (get (Z.to_nat (Int63.to_Z i)) s)))))) in
-     (update h' ptr str , Vec (Bytevec, ptr))
+  | Mstring s => (h, Vec (Bytevec, strlit s))
 
   | Mglobal v => (h , Ident.Map.find v globals)
 
@@ -374,6 +374,7 @@ Class CompatibleHeap {P P' : Pointer} {H : CompatiblePtr P P'}
       R_heap h ih -> SemanticsSpec.update h ptr v h' ->
       R_ptr ptr ptr' -> Forall2Array vrel v v' default ->
       let ih' := Interpreter.update ih ptr' v' in R_heap h' ih';
+    strlit_compat : forall s, R_ptr (@SemanticsSpec.strlit _ HP s) (@Interpreter.strlit _ HP' s);
     deref_compat : forall default h ih ptr ptr' vals,
       R_heap h ih -> SemanticsSpec.deref h ptr vals ->
       R_ptr ptr ptr' ->
@@ -627,13 +628,7 @@ Proof.
   (* eval_num_float *)
   - cbn [interpret]; split; eauto; econstructor.
   (* eval_string *)
-  - cbn [interpret]. pose proof (fresh_compat _ _ _ _ Hheap H0).
-    set (Interpreter.fresh ih) in *. destruct p.
-    destruct H2; split; [| now econstructor].
-    eapply update_compat with (default := SemanticsSpec.fail ""); eauto.
-    apply Forall2Array_init; eauto.
-    intros k Hk. pose (int_to_of_nat k).
-    unfold int_to_nat in e. rewrite e; [lia_max_length| econstructor].
+  - cbn [interpret]. split; [exact Hheap| econstructor; apply strlit_compat].
   (* eval_numop1 *)
   - cbn [interpret]; destruct op; cbn [interpret];
       specialize (IHeval _ _ Hloc Hheap); destruct interpret as [ih1 iv1]; destruct IHeval as [Hheap1  Hiv1];
