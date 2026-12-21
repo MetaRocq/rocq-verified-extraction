@@ -18,17 +18,32 @@ Class Heap `{Pointer} := {
   heapGen : forall (value : Type), Type;
   fresh : forall {value : Type}, heapGen value -> pointer -> heapGen value -> Prop;
   deref : forall {value : Type}, heapGen value -> pointer -> list value -> Prop;
-  update : forall {value : Type}, heapGen value -> pointer -> list value -> heapGen value -> Prop
+  update : forall {value : Type}, heapGen value -> pointer -> list value -> heapGen value -> Prop;
+  (* [strlit s]: the address of the static constant for the string literal [s].
+     As ocamlopt does with structured constants, a literal is not allocated at run
+     time: the loader places it, and [eval_string] takes its address.  The model
+     says nothing about the bytes at [strlit s]: no result here is about the
+     contents of a literal.  A statement that needs them (an operation that reads a
+     string) takes the loader's invariant, that [strlit s] is allocated and holds
+     the bytes of [s], as an explicit hypothesis.  A write through a literal's
+     address is modelled as shared by every evaluation of that string, so the model
+     matches only programs that never write to a literal (in OCaml such a write is
+     undefined). *)
+  strlit : string -> pointer
 }.
 
 Definition CanonicalPointer : Pointer := {| pointer := int |}.
 
-Definition CanonicalHeap : @Heap CanonicalPointer := 
+(** [lit]: the literal table, the address the loader gives each string literal.
+    A theorem about a program assumes [lit] injective on that program's literals
+    (and below the initial [max_ptr]); no table is injective on all strings. *)
+Definition CanonicalHeap (lit : string -> int) : @Heap CanonicalPointer := 
 {| heapGen := fun value => (int * (int -> list value)) % type;
    fresh :=  fun _ '(ptr,h) (fresh_ptr : @pointer CanonicalPointer) '(ptr',h') => Int63.ltb ptr fresh_ptr = true /\ fresh_ptr = ptr' /\ h = h' ;
    deref := fun _ '(_,h) ptr val => h ptr = val;
    update := fun _ '(max_ptr,h) ptr arr '(max_ptr',h') => 
-     max_ptr' = int_of_nat (max (int_to_nat max_ptr) (int_to_nat ptr)) /\ forall ptr', h' ptr' = if Int63.eqb ptr ptr' then arr else h ptr' |}. 
+     max_ptr' = int_of_nat (max (int_to_nat max_ptr) (int_to_nat ptr)) /\ forall ptr', h' ptr' = if Int63.eqb ptr ptr' then arr else h ptr';
+   strlit := lit |}.
 
 Inductive rec_value `{Pointer} := 
   | RFunc of Ident.t * t
@@ -321,13 +336,8 @@ Inductive eval (locals : @Ident.Map.t value) : heap -> t -> heap -> value -> Pro
 | eval_num_int n h : eval locals h (Mnum (numconst_Int n)) h (value_Int (Int, Int63.to_Z n))
 | eval_num_bigint n h : eval locals h (Mnum (numconst_Bigint n)) h  (value_Int (Bigint, n))
 | eval_num_float f h : eval locals h (Mnum (numconst_Float64 f)) h  (Float f)
-| eval_string s h h' h'' ptr : 
-  String.length s < int_to_nat max_length ->
-  let str := List.init (String.length s)
-    (fun i => value_Int (Int, Z.of_nat (Byte.to_nat (option_def (Ascii.byte_of_ascii Ascii.Space) (get i s))))) in
-  fresh h ptr h' -> 
-  update h' ptr str h'' ->
-  eval locals h (Mstring s) h'' (Vec (Bytevec, ptr))
+| eval_string s h :
+  eval locals h (Mstring s) h (Vec (Bytevec, strlit s))
 | eval_numop1 op ty e h h' v : 
    eval locals h e h' v -> 
    let n := as_ty ty v in
@@ -617,19 +627,8 @@ forall P : Ident.Map.t -> heap -> t -> heap -> value -> Prop,
        (forall (locals : Ident.Map.t) (f21 : float) (h : heap),
         P locals h (Mnum (numconst_Float64 f21)) h (Float f21)) ->
        (forall (locals : Ident.Map.t) (s : string) 
-          (h h' h'' : heapGen value) (ptr : pointer),
-        String.length s < int_to_nat max_length ->
-        let str :=
-          List.init (String.length s)
-            (fun i : nat =>
-             value_Int
-               (Int,
-                Z.of_nat
-                  (Byte.to_nat (option_def (Ascii.byte_of_ascii Ascii.Space) (get i s)))))
-          in
-        fresh h ptr h' ->
-        update h' ptr str h'' ->
-        P locals h (Mstring s) h'' (Vec (Bytevec, ptr))) ->
+          (h : heapGen value),
+        P locals h (Mstring s) h (Vec (Bytevec, strlit s))) ->
        (forall (locals : Ident.Map.t) (op : unary_num_op) 
           (ty : inttype) (e : t) (h h' : heap) (v : value),
         eval locals h e h' v ->
